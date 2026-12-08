@@ -10,7 +10,16 @@
     {
       "name": "trackchat",
       "source": "./",
-      "description": "Search, tag fixes, playlists, set prep and library health checks for your local Rekordbox library, with previews and backups before every write. Not affiliated with AlphaTheta or Pioneer DJ."
+      "description": "Unofficial DJ library prep for your local Rekordbox library: search, tag fixes, playlists, set prep, gig checks, history, tracklists, export and quality audits, with previews and backups before every write. Not affiliated with AlphaTheta or Pioneer DJ.",
+      "keywords": [
+        "dj",
+        "rekordbox",
+        "music-library",
+        "playlists",
+        "cdj",
+        "set-prep"
+      ],
+      "category": "productivity"
     }
   ]
 }

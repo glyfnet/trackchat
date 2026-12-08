@@ -915,6 +915,7 @@ Every task ends with `make check` passing.
 | T24 | *Done 2026-12-08.* `match_tracklist` and the `tracklist` skill | FR-67, FR-82 |
 | T25 | *Done 2026-12-08.* `export_playlist` (M3U8, CSV, setlist) and the playlist skill's export section | FR-83 |
 | T26 | *Done 2026-12-08.* `check_quality`, the `replace_track` playlist action, and the health-check skill's quality section | FR-84 |
+| T27 | *Done 2026-12-08.* Directory prep: `displayName` TrackChat, `keywords`, `homepage`, `documentationUrl`, `supportUrl`, `icon`; README "Privacy and data"; version 0.2.0 | NFR-09, D-25 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).

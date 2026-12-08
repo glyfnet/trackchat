@@ -91,6 +91,38 @@ you ask. The full list of tools is in
 
 Keep your own backups too (Rekordbox: *File > Library > Backup Library*).
 
+## Privacy and data
+
+- **Runs on your computer.** The plugin's server runs locally and reads
+  your Rekordbox database directly. The plugin itself makes no network
+  calls and sends no telemetry.
+- **What Claude sees.** Track details that tools return (titles, artists,
+  playlists, file paths) appear in your Claude conversation, like anything
+  else you share with Claude.
+- **One download.** On first start, and after an update, uv downloads
+  Python and the plugin's pinned Python packages (from PyPI and Astral's
+  Python builds) into Claude Code's plugin data folder.
+- **Writes are off by default.** Searching, checks and previews only read.
+  Changes need `writes_enabled = true` in the plugin's `config.toml`,
+  which you edit yourself, then a preview you approve.
+- **What the plugin keeps.** Its config, database backups (the last 20 by
+  default) and a change log (the undo history, which can contain track
+  titles and the values that changed) stay in its data folder:
+  `~/Library/Application Support/trackchat` on macOS,
+  `%LOCALAPPDATA%\trackchat` on Windows. Uninstalling the plugin doesn't
+  delete them; delete the folder yourself if you want them gone.
+- **Hooks.** The plugin ships two hooks, and neither changes Claude Code's
+  permission settings:
+  - A **session-start check** that only looks for `uv` on your PATH and
+    shows install instructions if it is missing.
+  - A **guard** that runs before Claude's file-editing tools and shell
+    commands. It blocks Claude from editing the plugin's data folder
+    (config, backups, change log), Rekordbox's `master.db` files and
+    `masterPlaylists6.xml`, and any command that mentions
+    `writes_enabled`, so only you can turn writes on and every library
+    change goes through a preview. It is a best-effort check, not a
+    sandbox.
+
 Not affiliated with Pioneer DJ or AlphaTheta. "Rekordbox" is a trademark of
 AlphaTheta Corporation.
 
