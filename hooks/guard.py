@@ -68,17 +68,25 @@ def check_path(path: str, data: Path, libs: list[Path]) -> str | None:
     return None
 
 
+def _spellings(folder: Path) -> set[str]:
+    """Ways a folder may appear in a shell command: forward slashes, with or without ~."""
+    posix = folder.as_posix()
+    home = Path.home().as_posix()
+    out = {posix, posix.replace(home, "~", 1)}
+    return {v.lower() for v in out} if os.name == "nt" else out
+
+
 def check_command(command: str, data: Path, libs: list[Path]) -> str | None:
-    folded = command.replace("\\\\", "\\")
-    variants = {str(data), str(data).replace(str(Path.home()), "~")}
-    for v in variants:
-        if v in folded:
-            return "the command touches the rekordbox plugin's data folder"
+    folded = command.replace("\\\\", "/").replace("\\", "/")
+    if os.name == "nt":
+        folded = folded.lower()
+    if any(v in folded for v in _spellings(data)):
+        return "the command touches the rekordbox plugin's data folder"
     if "writes_enabled" in command:
         return "only the user may change writes_enabled"
-    for d in libs:
-        for v in {str(d), str(d).replace(str(Path.home()), "~")}:
-            if v in folded and re.search(r"master\.db|masterPlaylists6\.xml", command, re.I):
+    if re.search(r"master\.db|masterPlaylists6\.xml", command, re.I):
+        for d in libs:
+            if any(v in folded for v in _spellings(d)):
                 return "the command touches Rekordbox's database files"
     return None
 
