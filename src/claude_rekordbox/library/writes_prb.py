@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime
 from collections import defaultdict
 from typing import Any
+from uuid import uuid4
 
 from pyrekordbox import Rekordbox6Database
 from pyrekordbox.db6 import tables
@@ -159,3 +160,79 @@ def create_smart(
         sl.add_condition(r.property, r.operator, r.value_left, r.value_right, r.unit)
     db.create_smart_playlist(name, sl, parent=parent_id)
     return 1
+
+
+def _next_seq(db: Rekordbox6Database, parent_id: str) -> int:
+    seqs = [
+        r.Seq or 0
+        for r in db.query(tables.DjmdMyTag).filter(
+            tables.DjmdMyTag.ParentID == parent_id, tables.DjmdMyTag.rb_local_deleted == 0
+        )
+    ]
+    return max(seqs, default=0) + 1
+
+
+def _new_my_tag(db: Rekordbox6Database, name: str, parent_id: str, section: bool) -> str:
+    """A section (Attribute 1 under "root") or a tag (Attribute 0), 32-bit ID (survey)."""
+    now = datetime.datetime.now()
+    row = tables.DjmdMyTag.create(
+        ID=str(db.generate_unused_id(tables.DjmdMyTag, is_28_bit=False)),
+        Seq=_next_seq(db, parent_id),
+        Name=name,
+        Attribute=1 if section else 0,
+        ParentID=parent_id,
+        UUID=str(uuid4()),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    db.flush()
+    return str(row.ID)
+
+
+def apply_my_tags(
+    db: Rekordbox6Database,
+    add: dict[str, list[str]],
+    remove: dict[str, list[str]],
+    new_section: str | None,
+    new_tags: list[str],
+    section_id: str | None,
+) -> int:
+    """Add and remove My Tags on tracks (spec §8.2 `plan_my_tags`, survey "My Tags").
+
+    Tag references in `add` are existing IDs or "new:<name>" for a tag in
+    `new_tags`, created in `section_id`, or in a new section `new_section`.
+    New track-tag rows match Rekordbox's: uuid4 ID and UUID, NULL TrackNo.
+    """
+    created: dict[str, str] = {}
+    if new_tags:
+        parent = _new_my_tag(db, new_section, "root", True) if new_section else section_id
+        if parent is None:
+            raise PluginError(ErrorCode.INVALID_INPUT, "no section for the new tags")
+        for name in new_tags:
+            created[f"new:{name}"] = _new_my_tag(db, name, parent, False)
+    now = datetime.datetime.now()
+    changed: set[str] = set()
+    for tid, refs in add.items():
+        _content(db, tid)
+        for ref in refs:
+            row = tables.DjmdSongMyTag.create(
+                ID=str(uuid4()),
+                MyTagID=created.get(ref, ref),
+                ContentID=tid,
+                TrackNo=None,
+                UUID=str(uuid4()),
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(row)
+            changed.add(tid)
+    for tid, tag_ids in remove.items():
+        rows = db.query(tables.DjmdSongMyTag).filter(
+            tables.DjmdSongMyTag.ContentID == tid,
+            tables.DjmdSongMyTag.MyTagID.in_(tag_ids),
+        )
+        for row in rows:
+            db.delete(row)
+            changed.add(tid)
+    return len(changed)

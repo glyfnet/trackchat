@@ -4,7 +4,7 @@ description: Edit track info in the user's Rekordbox library by conversation, su
 argument-hint: <what to change>
 ---
 
-# Edit track info (FR-61)
+# Edit track info (FR-61, FR-20 to FR-24)
 
 Every change is two steps: a plan tool returns a preview and a token, the
 user agrees, then `apply_plan(token)` writes it. The server enforces the
@@ -12,7 +12,7 @@ rules; follow them anyway so the user is never surprised.
 
 Tools: `get_library_status`, `search_tracks`, `get_track`,
 `plan_track_edit`, `apply_plan`, `list_changes`, `plan_restore`,
-`plan_my_tags` (if available).
+`plan_my_tags`, `list_my_tags`.
 
 ## Steps
 
@@ -39,7 +39,10 @@ Tools: `get_library_status`, `search_tracks`, `get_track`,
    Remixer, OriginalArtist, Colour (a colour name such as Red or Aqua, or
    "none") and Key (8A or Am, or "none"; value only). A Key plan warns
    that re-analysis in Rekordbox may overwrite it: pass that on.
-   For My Tags use `plan_my_tags`.
+   For My Tags use `plan_my_tags` with `add` and/or `remove` (names from
+   `list_my_tags`; "Section/Tag" if a name is in two sections). To make a
+   new tag, the user must agree to it; then pass `create_missing_in` with
+   the section to put it in.
 4. **Show the plan.** Give the `summary`, then a table of `changes`
    (track, before, after). If `changes_total` is larger than the list,
    say how many more there are. Show every `warning` and summarise
