@@ -1,11 +1,14 @@
 .PHONY: setup fixture check lint format typecheck test test-unit
 
+# FIXTURE_ARGS, e.g. "--source /path/to/rekordbox --seed 2 -n 80" (spec §12.1)
+FIXTURE_ARGS ?=
+
 setup:
 	uv sync
-	@echo "Fixture build (make fixture) arrives in T2."
+	$(MAKE) fixture
 
 fixture:
-	@echo "scripts/make_fixture.py arrives in T2 (FR-70)." && exit 1
+	uv run python scripts/make_fixture.py $(FIXTURE_ARGS)
 
 lint:
 	uv run ruff check .

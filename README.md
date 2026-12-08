@@ -40,12 +40,16 @@ the config file whose path `get_library_status` reports.
 ## Development
 
 ```sh
-make setup   # uv sync; from T2 also builds tests/fixtures/ from your local library
+make setup   # uv sync, then make fixture
+make fixture # sample ~50 tracks from your local library into tests/fixtures/
 make check   # lint, format check, mypy --strict, tests, tracked-database check
 ```
 
-The test fixture is a copy of your own library. It stays on your machine
-and is git-ignored. See [CLAUDE.md](CLAUDE.md) for the project rules.
+`make fixture` copies your library to a temp folder and samples it there;
+it never opens the live files and works while Rekordbox is running. Pass
+`FIXTURE_ARGS="--source DIR --seed 2 -n 80"` to read another copy or change
+the sample. The fixture stays on your machine and is git-ignored. Without
+one, integration tests are skipped. See [CLAUDE.md](CLAUDE.md) for the project rules.
 
 ## Safety
 

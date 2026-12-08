@@ -7,7 +7,8 @@ and cite the FR/NFR/D IDs a change implements.
 
 ## Commands
 
-- `make setup`: `uv sync` (and, from T2, build the test fixture)
+- `make setup`: `uv sync`, then `make fixture` (samples the local library;
+  `FIXTURE_ARGS="--source tests/fixtures/source"` reads the saved copy)
 - `make check`: ruff, ruff format check, mypy strict, pytest with coverage,
   and the tracked-database check. Must pass before every commit.
 - `make test-unit`: unit tests only (what CI runs)
@@ -32,9 +33,12 @@ and cite the FR/NFR/D IDs a change implements.
 - Never open, copy from, or write to the user's live library
   (`~/Library/Pioneer/rekordbox/`) except through the fixture procedure in
   spec §12.1.
-- `tests/fixtures/` holds a full copy of the maintainer's library. It is
-  git-ignored and must never be committed, quoted in tests, or sent
+- `tests/fixtures/` holds a sample of the maintainer's library (and, in
+  `source/`, a full encrypted copy). It is git-ignored and must never be committed, quoted in tests, or sent
   anywhere. Tests assert on structure and counts, not titles or paths
   (FR-72).
 - Never open `tests/fixtures/source/` in place: opening a copy with
   pyrekordbox merges and deletes its WAL files. Copy it to a temp dir first.
+- Half the library's track rows are tombstones (`rb_local_deleted = 1`)
+  that pyrekordbox and rekordbox-edit both return. Every read filters them
+  (survey, "Soft-deleted rows").

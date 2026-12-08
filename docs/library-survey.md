@@ -230,6 +230,13 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
   them, not `""`. Example: `<CONDITION PropertyName="bpm" Operator="5"
   ValueUnit="0" ValueLeft="12000" ValueRight="12100"/>` (120–121 BPM).
   pyrekordbox's `filter_clause` returned 453 matches for it.
+- **`filter_clause` crashes on `IN_LAST` / `NOT_IN_LAST`** in pyrekordbox
+  0.4.4: it compares `DjmdContent.StockDate.month`, but the date columns
+  are strings, so SQLAlchemy raises `AttributeError`. That also breaks
+  `get_playlist_contents` for such a smart list. Seen on 3 of the
+  maintainer's 61 smart lists (T2, 2026-12-07). Anything that previews or
+  lists a smart playlist must catch this and evaluate date conditions
+  itself.
 - **`myTag` values are the My Tag ID as a *signed* 32-bit integer.** Tag
   `3457673053` is written `ValueLeft="-837294243"` (`id - 2**32` when
   `id >= 2**31`). pyrekordbox converts it back when *reading*
@@ -292,7 +299,8 @@ the fixture.)
 ### Maintainer's library (checked 2026-12-07)
 
 Opened from a copy with pyrekordbox 0.4.4 (built-in key worked) while
-Rekordbox 7 was running: 5,520 tracks, 3 playlists, 8 folders, 59 smart
+Rekordbox 7 was running: 5,520 track rows (but see "Soft-deleted rows" below:
+only 2,721 are live), 3 playlists, 8 folders, 59 smart
 playlists, `local_usn` 226438, one `localUpdateCount` registry row. A
 later copy the same day added two test smart playlists, "Dance BPM"
 (bpm 120–121) and "Deep House Tagged" (myTag), and 4 tracks tagged with
@@ -300,6 +308,19 @@ one My Tag (`local_usn` 226649, 61 smart playlists). BPM
 values range from 7329 to 18182 (×100 confirmed); 98 tracks have BPM 0, and 3
 have no key. No tracks are coloured, and none are streaming tracks. `copy_unlocked` produced a plain SQLite copy that passes
 `integrity_check` and opens with `Rekordbox6Database(path, unlock=False)`.
+
+### Soft-deleted rows (T2, 2026-12-07)
+
+RBE research found that `rbe remove` and Rekordbox's own delete
+hard-delete a track. The maintainer's library nevertheless has **2,799 of
+5,520 `djmdContent` rows with `rb_local_deleted = 1`**, all with
+`updated_at` on 2026-10-17/18 (one bulk event, probably a sync or library
+reset), plus one tombstoned `djmdPlaylist` row. None of those tracks is in
+a playlist, My-Tagged or in history, and 51 share a `FolderPath` with a
+live row. **Neither pyrekordbox (`get_content`, `get_playlist`) nor RBE
+`search` filters them out**, so their counts include tombstones. Every
+plugin read must exclude `rb_local_deleted != 0` rows itself, and plans
+must never target them.
 
 ## Implications for this project
 
