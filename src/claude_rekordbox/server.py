@@ -15,12 +15,13 @@ from pydantic import BaseModel
 
 from claude_rekordbox import __version__
 from claude_rekordbox.errors import ErrorCode, PluginError
+from claude_rekordbox.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from claude_rekordbox.models.playlist import MyTagTree, PlaylistList
 from claude_rekordbox.models.query import TrackQuery
 from claude_rekordbox.models.status import LibraryStatus
 from claude_rekordbox.models.track import TrackDetail, TrackPage
 from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import playlists, search
+from claude_rekordbox.tools import playlists, safety, search
 from claude_rekordbox.tools.status import library_status
 
 log = logging.getLogger("claude_rekordbox")
@@ -30,6 +31,10 @@ M = TypeVar("M", bound=BaseModel)
 
 #: R and P tools (spec §8): they never write.
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+#: apply_plan only (D-20).
+WRITES = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
+)
 
 INSTRUCTIONS = (
     "Tools for a local Rekordbox library. Every change is two steps: a plan_* tool returns "
@@ -133,5 +138,35 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     async def list_my_tags() -> MyTagTree:
         """My Tag sections and their tags, with how many tracks carry each tag."""
         return await rt.run(playlists.list_my_tags, rt)
+
+    @server.tool(annotations=WRITES)
+    @tool_boundary
+    async def apply_plan(
+        token: str, confirm_count: int | None = None, confirm_delete_files: bool = False
+    ) -> ApplyResult:
+        """Write a previewed plan to the library. Only call this after showing the plan to
+        the user and getting their go-ahead. Takes a backup first. confirm_count must equal
+        the plan's affected_count when needs_count_confirmation is true; pass it only when
+        the user stated or clearly agreed to that number."""
+        return await rt.run(safety.apply_plan, rt, token, confirm_count, confirm_delete_files)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_restore(backup_id: str) -> Plan:
+        """Preview restoring the whole library from one of this plugin's backups
+        (list_backups). Apply with apply_plan; the current state is backed up first."""
+        return await rt.run(safety.plan_restore, rt, backup_id)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_backups() -> BackupList:
+        """This plugin's library backups, newest first."""
+        return await rt.run(safety.list_backups, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_changes(offset: int = 0, limit: int = 50) -> ChangeList:
+        """Changes this plugin has applied, newest first, with the backup taken before each."""
+        return await rt.run(safety.list_changes, rt, offset, limit)
 
     return server

@@ -16,6 +16,7 @@ from typing import ParamSpec, TypeVar
 
 from claude_rekordbox.config import ConfigState, default_data_dir, load_config
 from claude_rekordbox.library.session import Library
+from claude_rekordbox.safety.plans import PlanStore
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -34,6 +35,7 @@ class Runtime:
         self._db_path_override = db_path
         self._unlock = unlock
         self._library: Library | None = None
+        self.plans = PlanStore()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rekordbox-lib")
 
     def load_config(self) -> ConfigState:

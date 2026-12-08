@@ -163,6 +163,14 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
 - RBE commits with `db.session.commit()`, not `db.commit()`. It stamps USNs
   itself (`stamp_usns`: one atomic `UPDATE agentRegistry … RETURNING`), and
   never touches `masterPlaylists6.xml`.
+- **Replaying `ops` re-checks less than it sounds** (contract test, T7):
+  `edit(..., ops=)` skips an op as `db_or_fs_changed` only when its row is
+  gone or the field handler's validation (file checks for `FolderPath`)
+  now fails. It does not compare the field's current value with the
+  preview, so an outside change to that value is overwritten.
+- `database_lock` is a filelock singleton: re-entrant within one process,
+  exclusive across processes. Its folder is the module constant
+  `rekordbox_edit.locking._LOCK_DIR`, created at import time.
 - `SkipReason` values: `no_change`, `already_target_format`,
   `unsupported_source_format`, `output_file_exists`, `codec_mismatch`,
   `file_not_found`, `length_mismatch`, `unknown_file_type`,

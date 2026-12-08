@@ -45,3 +45,20 @@ def library_dir(tmp_path: Path) -> Iterator[Path]:
         if (FIXTURE_DIR / name).exists():
             shutil.copy2(FIXTURE_DIR / name, tmp_path / name)
     yield tmp_path
+
+
+@pytest.fixture
+def rekordbox_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Pretend Rekordbox is closed for every layer that checks, and keep RBE's lock
+    file out of the user's data folder. Rekordbox may really be running (spec §12.2)."""
+    import pyrekordbox.db6.database as prb_db
+    import rekordbox_edit.api._utils as rbe_utils
+    import rekordbox_edit.locking as rbe_locking
+
+    from claude_rekordbox.library import processes
+
+    monkeypatch.setattr(prb_db, "get_rekordbox_pid", lambda *a, **k: 0)
+    monkeypatch.setattr(rbe_utils, "get_rekordbox_pid", lambda *a, **k: 0)
+    monkeypatch.setattr(rbe_locking, "_LOCK_DIR", tmp_path / "rbe-locks")
+    monkeypatch.setattr(processes, "rekordbox_running", lambda: False)
+    monkeypatch.setattr(processes, "agent_running", lambda: False)
