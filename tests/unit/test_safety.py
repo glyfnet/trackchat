@@ -169,10 +169,10 @@ def test_changelog(tmp_path: Path) -> None:
             backup_id="b",
         )
         changelog.append(tmp_path, entry, {"changes": [{"title": "Ünïcode"}]})
-    with changelog.log_path(tmp_path).open("a") as f:
+    with changelog.log_path(tmp_path).open("a", encoding="utf-8") as f:
         f.write("not json\n")
     assert [e.change_id for e in changelog.read(tmp_path)] == ["c2", "c1", "c0"]
-    first = json.loads(changelog.log_path(tmp_path).read_text().splitlines()[0])
+    first = json.loads(changelog.log_path(tmp_path).read_text(encoding="utf-8").splitlines()[0])
     assert first["changes"][0]["title"] == "Ünïcode"
 
 

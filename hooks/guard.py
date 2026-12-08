@@ -86,12 +86,12 @@ def check_command(command: str, data: Path, libs: list[Path]) -> str | None:
 def main() -> int:
     try:
         event = json.load(sys.stdin)
-    except ValueError:
-        return 0
+        data = data_dir()
+        libs = library_dirs(data)
+    except (ValueError, RuntimeError, OSError):
+        return 0  # never break Claude's tools because the guard cannot run
     tool = event.get("tool_name", "")
     args = event.get("tool_input") or {}
-    data = data_dir()
-    libs = library_dirs(data)
     reason: str | None = None
     if tool in WRITE_TOOLS:
         path = args.get("file_path") or args.get("notebook_path") or ""

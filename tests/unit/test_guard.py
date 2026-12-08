@@ -21,7 +21,18 @@ def run(event: dict[str, object], data: Path) -> subprocess.CompletedProcess[str
         import os
 
         env.update(
-            {k: os.environ[k] for k in ("SYSTEMROOT", "APPDATA", "LOCALAPPDATA") if k in os.environ}
+            {
+                k: os.environ[k]
+                for k in (
+                    "SYSTEMROOT",
+                    "APPDATA",
+                    "LOCALAPPDATA",
+                    "USERPROFILE",
+                    "HOMEDRIVE",
+                    "HOMEPATH",
+                )
+                if k in os.environ
+            }
         )
     return subprocess.run(
         [sys.executable, str(GUARD)],
