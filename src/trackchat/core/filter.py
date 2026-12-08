@@ -34,6 +34,9 @@ class Resolved:
 
     #: Union of track IDs in `in_playlists`, or None when that filter is unset.
     playlist_members: frozenset[str] | None = None
+    #: Tracks in a history session on or after `played_since` / `not_played_since`.
+    played_since: frozenset[str] | None = None
+    not_played_since: frozenset[str] | None = None
 
 
 def _any_substring(needles: Iterable[str], hay: str) -> bool:
@@ -104,6 +107,12 @@ def predicates(q: TrackQuery, r: Resolved) -> list[Predicate]:
     if r.playlist_members is not None:
         members = r.playlist_members
         preds.append(lambda t: t.id in members)
+    if r.played_since is not None:
+        played = r.played_since
+        preds.append(lambda t: t.id in played)
+    if r.not_played_since is not None:
+        recent = r.not_played_since
+        preds.append(lambda t: t.id not in recent)
     if q.not_in_any_playlist:
         preds.append(lambda t: not t.playlist_ids)
     if q.formats:

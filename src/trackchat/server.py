@@ -6,6 +6,7 @@ Stdout belongs to the MCP stdio transport (D-12); nothing here prints.
 import functools
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import date
 from typing import Literal, ParamSpec, TypeVar
 
 from mcp.server import MCPServer
@@ -17,6 +18,7 @@ from trackchat import __version__
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.models.gig import GigReadiness
 from trackchat.models.health import LibraryCheck, LibraryStats
+from trackchat.models.history import HistoryList, HistoryTracks
 from trackchat.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from trackchat.models.query import TrackQuery
@@ -28,6 +30,7 @@ from trackchat.tools import (
     edit,
     gig,
     health,
+    history,
     my_tags,
     playlist_change,
     playlists,
@@ -177,6 +180,30 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         return await rt.run(
             health.check_library, rt, checks, scope, strict_duplicates, offset, limit
         )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_history(
+        since: date | None = None,
+        until: date | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> HistoryList:
+        """Rekordbox play history sessions, newest first, with their date and track
+        count; since and until (inclusive dates) narrow them. To find tracks played or
+        not played out since a date, use search_tracks with played_since or
+        not_played_since instead."""
+        return await rt.run(history.list_history, rt, since, until, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_history_tracks(
+        session: str, offset: int = 0, limit: int | None = None
+    ) -> HistoryTracks:
+        """The tracks played in one history session, in play order. session is an ID
+        from list_history, the session's exact name, or a date (YYYY-MM-DD) when only
+        one session is on that day."""
+        return await rt.run(history.get_history_tracks, rt, session, offset, limit)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary

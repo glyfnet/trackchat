@@ -360,6 +360,7 @@ Text matching is a case- and accent-insensitive substring match.
 | `formats` | `list[Format]` | `mp3, mp4, m4a, flac, wav, aiff, unknown`, from `FileType` (§6.3). `m4a` covers AAC and ALAC, because both use `FileType` 4 |
 | `analysed` | `bool?` | Filter on the `Analysed` flag |
 | `added_after`, `added_before` | `date?` | |
+| `played_since`, `not_played_since` | `date?` | In / not in a history session created on or after the date (FR-81, T23) |
 | `play_count_min`, `play_count_max` | `int?` | `play_count_max: 0` means never played |
 | `length_min_s`, `length_max_s` | `int?` | |
 | `track_ids`, `exclude_track_ids` | `list[str]` | |
@@ -461,6 +462,8 @@ depth-limited too.
 | `get_library_stats` | R | FR-16 | `{scope: TrackQuery?}` → counts by genre (top 30, the rest as `(other)`), key, BPM bucket (5 BPM), format, rating; total length; never played; added in the last 30 days | `core/stats.py` |
 | `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, strict_duplicates?, offset, limit}` → `{checked_tracks, totals, missing_files, duplicates: [{key, reason: same_file\|same_name, copies}], untagged: [{track, missing}], untagged_by_reason}`. `offset`/`limit` page each list separately | `core/duplicates.py`, filesystem `stat` |
 | `check_gig_ready` | R | FR-80 | `{playlist, older_players?, min_bitrate=320, offset, limit}` → `{playlist, track_count, total_length_s, bpm_range, ready, totals, issues: [{position, track, format, bitrate, sample_rate, problems, blocking}], options}` | `core/gig.py`, `reads.cue_counts`, filesystem `stat` |
+| `list_history` | R | FR-81 | `{since?, until?, offset, limit≤200}` → `{total, offset, sessions: [{id, name, date, track_count}]}`, newest first; folders are left out | `reads.history_sessions` |
+| `get_history_tracks` | R | FR-81 | `{session (ID, exact name, or a date with one session), offset, limit}` → `{session, total, offset, tracks}` in play order | `reads.history_songs` |
 | `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}`, at most 200 tracks → `{mode, ordered: [TrackSummary], transitions: [{from_id, to_id, key_relation, bpm_change_pct, clash}], clash_count, total_length_s}` | `core/ordering.py` |
 
 ### 8.2 Plans
@@ -866,6 +869,7 @@ Every task ends with `make check` passing.
 | T20 | *Done 2026-12-08.* Guided setup: `/trackchat:setup` skill, `trackchat doctor`, `SessionStart` uv check, `--no-dev` in the manifest | NFR-09, D-24 |
 | T21 | *Done 2026-12-08.* Rename everything to `trackchat` (D-25) | D-25 |
 | T22 | *Done 2026-12-08.* `check_gig_ready` and the `gig-ready` skill | FR-66, FR-80 |
+| T23 | *Done 2026-12-08.* Play history: `list_history`, `get_history_tracks`, and `played_since` / `not_played_since` in `TrackQuery` | FR-81 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).

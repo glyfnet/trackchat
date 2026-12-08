@@ -13,12 +13,14 @@ that token after the user agrees (spec §10).
 | [`check_gig_ready`](#check_gig_ready) | read-only |
 | [`check_library`](#check_library) | read-only |
 | [`find_compatible_tracks`](#find_compatible_tracks) | read-only |
+| [`get_history_tracks`](#get_history_tracks) | read-only |
 | [`get_library_stats`](#get_library_stats) | read-only |
 | [`get_library_status`](#get_library_status) | read-only |
 | [`get_playlist_tracks`](#get_playlist_tracks) | read-only |
 | [`get_track`](#get_track) | read-only |
 | [`list_backups`](#list_backups) | read-only |
 | [`list_changes`](#list_changes) | read-only |
+| [`list_history`](#list_history) | read-only |
 | [`list_my_tags`](#list_my_tags) | read-only |
 | [`list_playlists`](#list_playlists) | read-only |
 | [`order_tracks`](#order_tracks) | read-only |
@@ -787,6 +789,20 @@ Input:
           "title": "Not In Any Playlist",
           "type": "boolean"
         },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
         "offset": {
           "default": 0,
           "minimum": 0,
@@ -819,6 +835,20 @@ Input:
           ],
           "default": null,
           "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
         },
         "rating_max": {
           "anyOf": [
@@ -1586,6 +1616,20 @@ Input:
           "title": "Not In Any Playlist",
           "type": "boolean"
         },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
         "offset": {
           "default": 0,
           "minimum": 0,
@@ -1618,6 +1662,20 @@ Input:
           ],
           "default": null,
           "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
         },
         "rating_max": {
           "anyOf": [
@@ -2024,6 +2082,237 @@ Output:
 
 </details>
 
+## get_history_tracks
+
+The tracks played in one history session, in play order. session is an ID from list_history, the session's exact name, or a date (YYYY-MM-DD) when only one session is on that day.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `session` | string | yes | |
+| `offset` | integer |  | `0` |
+| `limit` | integer or null |  | `null` |
+
+Returns `HistoryTracks`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "limit": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Limit"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "session": {
+      "title": "Session",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session"
+  ],
+  "title": "get_history_tracksArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "HistorySession": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Date"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "track_count": {
+          "title": "Track Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "date",
+        "track_count"
+      ],
+      "title": "HistorySession",
+      "type": "object"
+    },
+    "TrackSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Added"
+        },
+        "artist": {
+          "title": "Artist",
+          "type": "string"
+        },
+        "bpm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bpm"
+        },
+        "colour": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Colour"
+        },
+        "genre": {
+          "title": "Genre",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key"
+        },
+        "key_classic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key Classic"
+        },
+        "length_s": {
+          "title": "Length S",
+          "type": "integer"
+        },
+        "play_count": {
+          "title": "Play Count",
+          "type": "integer"
+        },
+        "rating": {
+          "title": "Rating",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "artist",
+        "title",
+        "bpm",
+        "key",
+        "key_classic",
+        "genre",
+        "rating",
+        "colour",
+        "length_s",
+        "added",
+        "play_count"
+      ],
+      "title": "TrackSummary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "session": {
+      "$ref": "#/$defs/HistorySession"
+    },
+    "total": {
+      "title": "Total",
+      "type": "integer"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/TrackSummary"
+      },
+      "title": "Tracks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "session",
+    "total",
+    "offset",
+    "tracks"
+  ],
+  "title": "HistoryTracks",
+  "type": "object"
+}
+```
+
+</details>
+
 ## get_library_stats
 
 Counts by genre (top 30), key, 5-BPM bucket, format and rating, plus total length, never-played tracks and tracks added in the last 30 days. scope narrows it with any search_tracks filters (limit and offset are ignored).
@@ -2324,6 +2613,20 @@ Input:
           "title": "Not In Any Playlist",
           "type": "boolean"
         },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
         "offset": {
           "default": 0,
           "minimum": 0,
@@ -2356,6 +2659,20 @@ Input:
           ],
           "default": null,
           "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
         },
         "rating_max": {
           "anyOf": [
@@ -3453,6 +3770,141 @@ Output:
 
 </details>
 
+## list_history
+
+Rekordbox play history sessions, newest first, with their date and track count; since and until (inclusive dates) narrow them. To find tracks played or not played out since a date, use search_tracks with played_since or not_played_since instead.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `since` | string or null |  | `null` |
+| `until` | string or null |  | `null` |
+| `offset` | integer |  | `0` |
+| `limit` | integer |  | `50` |
+
+Returns `HistoryList`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "limit": {
+      "default": 50,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "since": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Since"
+    },
+    "until": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Until"
+    }
+  },
+  "title": "list_historyArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "HistorySession": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Date"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "track_count": {
+          "title": "Track Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "date",
+        "track_count"
+      ],
+      "title": "HistorySession",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "sessions": {
+      "items": {
+        "$ref": "#/$defs/HistorySession"
+      },
+      "title": "Sessions",
+      "type": "array"
+    },
+    "total": {
+      "title": "Total",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "total",
+    "offset",
+    "sessions"
+  ],
+  "title": "HistoryList",
+  "type": "object"
+}
+```
+
+</details>
+
 ## list_my_tags
 
 My Tag sections and their tags, with how many tracks carry each tag.
@@ -4291,6 +4743,20 @@ Input:
           "title": "Not In Any Playlist",
           "type": "boolean"
         },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
         "offset": {
           "default": 0,
           "minimum": 0,
@@ -4323,6 +4789,20 @@ Input:
           ],
           "default": null,
           "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
         },
         "rating_max": {
           "anyOf": [
@@ -5145,6 +5625,20 @@ Input:
           "title": "Not In Any Playlist",
           "type": "boolean"
         },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
         "offset": {
           "default": 0,
           "minimum": 0,
@@ -5177,6 +5671,20 @@ Input:
           ],
           "default": null,
           "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
         },
         "rating_max": {
           "anyOf": [
@@ -6561,6 +7069,20 @@ Input:
           "title": "Not In Any Playlist",
           "type": "boolean"
         },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
         "offset": {
           "default": 0,
           "minimum": 0,
@@ -6593,6 +7115,20 @@ Input:
           ],
           "default": null,
           "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
         },
         "rating_max": {
           "anyOf": [
@@ -7601,6 +8137,20 @@ Input:
           "title": "Not In Any Playlist",
           "type": "boolean"
         },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
         "offset": {
           "default": 0,
           "minimum": 0,
@@ -7633,6 +8183,20 @@ Input:
           ],
           "default": null,
           "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
         },
         "rating_max": {
           "anyOf": [
@@ -8250,6 +8814,20 @@ Input:
           "title": "Not In Any Playlist",
           "type": "boolean"
         },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
         "offset": {
           "default": 0,
           "minimum": 0,
@@ -8282,6 +8860,20 @@ Input:
           ],
           "default": null,
           "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
         },
         "rating_max": {
           "anyOf": [

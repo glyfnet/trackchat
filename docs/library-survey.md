@@ -303,6 +303,19 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
 - `db.add()` registers new rows with the change tracker, so `commit()`
   stamps them.
 
+### History (T23, fixture checked 2026-12-08)
+
+- `djmdHistory`: `ID, Seq, Name, Attribute, ParentID, DateCreated` plus
+  StatsFull. Rekordbox files sessions in a tree of **year and month
+  folders** (`Attribute` 1; IDs like `2026` and `202611`, the year's
+  `ParentID` is `"root"`) holding **sessions** (`Attribute` 0).
+  `DateCreated` is text, `YYYY-MM-DD HH:MM:SS`.
+- `djmdSongHistory`: `ID, HistoryID, ContentID, TrackNo` plus StatsFull;
+  `TrackNo` is the play order from 1. The fixture keeps only the rows of
+  its sampled tracks, so its numbers have gaps.
+- History says what was played in Rekordbox (or imported from a device),
+  not where: there is no venue field.
+
 ### SQLite behaviour (RBE research `database-concurrency/`)
 
 - `master.db` runs in **WAL** mode. Readers never block writers, and the

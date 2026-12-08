@@ -26,7 +26,7 @@ from trackchat.models.health import (
 )
 from trackchat.models.query import TrackQuery
 from trackchat.runtime import Runtime
-from trackchat.tools.search import _check_tags, _echo, _members, summary
+from trackchat.tools.search import _check_tags, _echo, resolve, summary
 
 Check = Literal["missing_files", "duplicates", "untagged"]
 ALL_CHECKS: tuple[Check, ...] = ("missing_files", "duplicates", "untagged")
@@ -39,8 +39,7 @@ def _scoped(lib: Library, idx: LibraryIndex, scope: TrackQuery | None) -> list[I
         return list(idx.tracks)
     _echo(scope, 1)
     _check_tags(idx, scope)
-    members = _members(lib, idx, scope.in_playlists) if scope.in_playlists else None
-    return core_filter.search(idx.tracks, scope, core_filter.Resolved(members))
+    return core_filter.search(idx.tracks, scope, resolve(lib, idx, scope))
 
 
 def _missing(t: IndexedTrack) -> bool:

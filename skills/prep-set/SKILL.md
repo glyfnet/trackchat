@@ -9,7 +9,7 @@ argument-hint: <brief: length, style, BPM range, where to save>
 Pick tracks, order them so keys and tempo flow, show the transitions, then
 save the result as a new playlist with the usual preview and yes.
 
-Tools: `get_library_status`, `search_tracks`, `list_my_tags`,
+Tools: `get_library_status`, `search_tracks`, `list_history`, `list_my_tags`,
 `list_playlists`, `find_compatible_tracks`, `order_tracks`,
 `plan_playlist_change`, `apply_plan`.
 
@@ -31,7 +31,10 @@ Tools: `get_library_status`, `search_tracks`, `list_my_tags`,
    (with `offset`) until you have about 1.5 times the length in minutes
    of candidates (sum `length_s`). Leave out tracks with no BPM or key
    unless the user wants them, since their transitions can't be checked.
-   Use `find_compatible_tracks` to fill gaps around a seed track.
+   Use `find_compatible_tracks` to fill gaps around a seed track. If the
+   user wants fresh tracks ("nothing I played last time"), add
+   `not_played_since` with the date of their last session from
+   `list_history`.
 4. **Choose tracks** to fill the length: sum `length_s` until it is
    within about one track of the target. Spread the BPMs across the range
    and avoid two tracks by the same artist in a row. Prefer higher rating

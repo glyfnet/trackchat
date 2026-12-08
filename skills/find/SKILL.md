@@ -63,6 +63,8 @@ names, use `list_my_tags`.
 | "FLACs", "WAV files" | `formats: ["flac"]` (mp3, mp4, m4a, flac, wav, aiff) |
 | "not analysed" | `analysed: false` |
 | "unplayed", "never played" | `play_count_max: 0` |
+| "played out at my last gig", "played since October" | `played_since: "<date>"` (Rekordbox history; `list_history` gives session dates) |
+| "haven't played out since summer", "fresh for this gig" | `not_played_since: "<date>"` |
 | "played a lot" | `play_count_min: 10` (say it is a guess) |
 | "added this year" | `added_after: "<1 January of the current year>"` |
 | "added this month", "recently added" | `added_after:` first day of this month, or 30 days ago for "recently" |
