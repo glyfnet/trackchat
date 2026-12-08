@@ -58,6 +58,14 @@ class TrackQuery(BaseModel):
     analysed: bool | None = None
     added_after: date | None = Field(default=None, description="Inclusive")
     added_before: date | None = Field(default=None, description="Inclusive")
+    played_since: date | None = Field(
+        default=None,
+        description="Played out on or after this date (in a Rekordbox history session)",
+    )
+    not_played_since: date | None = Field(
+        default=None,
+        description="Not played out on or after this date (no history session since)",
+    )
     play_count_min: int | None = Field(default=None, ge=0)
     play_count_max: int | None = Field(default=None, ge=0, description="0 means never played")
     length_min_s: int | None = Field(default=None, ge=0)

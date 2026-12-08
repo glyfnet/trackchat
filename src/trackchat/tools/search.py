@@ -10,7 +10,7 @@ from trackchat.core.playlists import descendants, resolve_playlist
 from trackchat.core.track import IndexedTrack, normalise
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.library.index import LibraryIndex
-from trackchat.library.reads import smart_members, track_extras
+from trackchat.library.reads import history_sessions, played_since, smart_members, track_extras
 from trackchat.library.session import Library
 from trackchat.models.query import TrackQuery
 from trackchat.models.track import TrackDetail, TrackPage, TrackSummary
@@ -58,6 +58,19 @@ def _check_tags(idx: LibraryIndex, q: TrackQuery) -> None:
             )
 
 
+def resolve(lib: Library, idx: LibraryIndex, q: TrackQuery) -> core_filter.Resolved:
+    """The library lookups a query needs: playlist members and play history."""
+    members = _members(lib, idx, q.in_playlists) if q.in_playlists else None
+    played = not_played = None
+    if q.played_since is not None or q.not_played_since is not None:
+        sessions = history_sessions(lib.db())
+        if q.played_since is not None:
+            played = played_since(lib.db(), sessions, q.played_since)
+        if q.not_played_since is not None:
+            not_played = played_since(lib.db(), sessions, q.not_played_since)
+    return core_filter.Resolved(members, played, not_played)
+
+
 def _echo(q: TrackQuery, limit: int) -> dict[str, Any]:
     """The set filters as understood: keys in Camelot, the limit actually applied."""
     keys = [core_filter.resolve_key(k).camelot for k in q.keys]
@@ -78,8 +91,7 @@ def search_tracks(rt: Runtime, q: TrackQuery) -> TrackPage:
     limit = min(q.limit or page_size, page_size)
     echo = _echo(q, limit)  # validates keys before any work
     _check_tags(idx, q)
-    members = _members(lib, idx, q.in_playlists) if q.in_playlists else None
-    matched = core_filter.search(idx.tracks, q, core_filter.Resolved(members))
+    matched = core_filter.search(idx.tracks, q, resolve(lib, idx, q))
     return TrackPage(
         total=len(matched),
         offset=q.offset,
@@ -144,8 +156,7 @@ def resolve_track_ids(
         assert query is not None
         _echo(query, 1)  # validates keys
         _check_tags(idx, query)
-        members = _members(lib, idx, query.in_playlists) if query.in_playlists else None
-        ids = [t.id for t in core_filter.search(idx.tracks, query, core_filter.Resolved(members))]
+        ids = [t.id for t in core_filter.search(idx.tracks, query, resolve(lib, idx, query))]
     if not ids:
         raise PluginError(ErrorCode.INVALID_INPUT, "no tracks to change: the list is empty")
     return ids

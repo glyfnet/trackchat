@@ -18,7 +18,7 @@ from trackchat.models.track import (
     TransitionView,
 )
 from trackchat.runtime import Runtime
-from trackchat.tools.search import _check_tags, _echo, _members, summary
+from trackchat.tools.search import _check_tags, _echo, _members, resolve, summary
 
 #: order_tracks returns every track, so it takes at most this many (NFR-04).
 MAX_ORDER = 200
@@ -57,7 +57,6 @@ def find_compatible_tracks(
     limit = min(q.limit or page_size, page_size)
     _echo(q, limit)
     _check_tags(idx, q)
-    members = _members(lib, idx, q.in_playlists) if q.in_playlists else None
     warnings: list[str] = []
     if seed.key is None:
         warnings.append("The seed track has no key, so only BPM was matched.")
@@ -69,7 +68,7 @@ def find_compatible_tracks(
             return False
         return ordering.bpm_compatible(seed.bpm, t.bpm, tol, include_half_double)
 
-    pool = [t for t in core_filter.search(idx.tracks, q, core_filter.Resolved(members)) if fits(t)]
+    pool = [t for t in core_filter.search(idx.tracks, q, resolve(lib, idx, q)) if fits(t)]
     assert seed.bpm is not None
 
     def closeness(t: IndexedTrack) -> tuple[int, float, str]:

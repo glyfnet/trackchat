@@ -230,3 +230,57 @@ def cue_counts(db: Rekordbox6Database, track_ids: list[str]) -> dict[str, int]:
         if str(cid) in want:
             out[str(cid)] += 1
     return out
+
+
+@dataclass(frozen=True)
+class HistoryRow:
+    id: str
+    name: str
+    parent_id: str
+    is_folder: bool  # Rekordbox groups sessions in year and month folders
+    created: date | None
+    seq: int
+
+
+def history_sessions(db: Rekordbox6Database) -> list[HistoryRow]:
+    """Live `djmdHistory` rows: Attribute 1 is a folder, 0 a session (survey "History")."""
+    rows = db.session.execute(
+        text(
+            "SELECT ID, Name, ParentID, Attribute, DateCreated, Seq FROM djmdHistory "
+            "WHERE COALESCE(rb_local_deleted, 0) = 0"
+        )
+    )
+    return [
+        HistoryRow(
+            id=str(i),
+            name=str(name or ""),
+            parent_id=str(parent or "root"),
+            is_folder=attr == 1,
+            created=parse_date(created),
+            seq=int(seq or 0),
+        )
+        for i, name, parent, attr, created, seq in rows
+    ]
+
+
+def history_songs(db: Rekordbox6Database, session_ids: set[str]) -> dict[str, list[str]]:
+    """Session ID -> track IDs in play order (`djmdSongHistory.TrackNo`)."""
+    out: dict[str, list[tuple[int, str]]] = {s: [] for s in session_ids}
+    rows = db.session.execute(
+        text(
+            "SELECT HistoryID, ContentID, TrackNo FROM djmdSongHistory "
+            "WHERE COALESCE(rb_local_deleted, 0) = 0"
+        )
+    )
+    for hid, cid, no in rows:
+        if str(hid) in out:
+            out[str(hid)].append((int(no or 0), str(cid)))
+    return {s: [cid for _, cid in sorted(v)] for s, v in out.items()}
+
+
+def played_since(db: Rekordbox6Database, sessions: list[HistoryRow], since: date) -> frozenset[str]:
+    """Track IDs in any session created on or after `since`."""
+    ids = {s.id for s in sessions if not s.is_folder and s.created and s.created >= since}
+    if not ids:
+        return frozenset()
+    return frozenset(c for songs in history_songs(db, ids).values() for c in songs)
