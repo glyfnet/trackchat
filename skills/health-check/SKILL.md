@@ -11,7 +11,7 @@ plan at a time.
 
 Tools: `get_library_status`, `check_library`, `get_library_stats`,
 `get_track`, `plan_track_edit`, `apply_plan`, `plan_relink`,
-`plan_remove_tracks`, `plan_restore`.
+`plan_remove_tracks`, `plan_restore`, `check_quality`, `plan_playlist_change`.
 
 ## Steps
 
@@ -52,6 +52,19 @@ Tools: `get_library_status`, `check_library`, `get_library_stats`,
      `delete_files` unless the user asks to delete the audio files; then
      they must confirm that separately, and `apply_plan` needs
      `confirm_delete_files: true`. Deleted audio files can't be restored.
+
+## Audio quality (FR-84)
+
+When the user asks about quality ("low bitrate", "upgrade my MP3s"), or as
+an optional fourth check, call `check_quality` (default 320 kbps; use the
+user's number if they give one). Report `low_quality`, `with_better_copy`
+and `in_playlists`. For each track with `better_copies`, offer to swap the
+best copy into its playlists: plan
+`{"action": "replace_track", "track_id": <low copy>, "with_track_id": <better copy>}`
+with `plan_playlist_change`, one track per plan, and apply after a yes.
+Say that rating, My Tags, cues and play count stay with the old copy, and
+offer to remove the old copy afterwards (as for duplicates). Tracks with
+no better copy are a shopping list: offer to list them.
 
 ## Rules
 

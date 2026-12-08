@@ -85,6 +85,28 @@ def remove_tracks(db: Rekordbox6Database, pid: str, track_ids: list[str]) -> int
     return removed
 
 
+def replace_track(db: Rekordbox6Database, pids: list[str], old: str, new: str) -> int:
+    """Put `new` where `old` is in each playlist (spec §6.4 rule 7).
+
+    Each entry is removed with our own removal, then `new` is added at the
+    same position with pyrekordbox's `add_to_playlist`, which shifts the
+    rows after it. Where `new` is already in the playlist, `old` is only
+    removed. No commit.
+    """
+    changed = 0
+    for pid in pids:
+        songs = _songs(db, pid)
+        positions = [i for i, s in enumerate(songs, start=1) if str(s.ContentID) == old]
+        if not positions:
+            continue
+        has_new = any(str(s.ContentID) == new for s in songs)
+        remove_tracks(db, pid, [old])
+        if not has_new:
+            db.add_to_playlist(_playlist(db, pid), new, track_no=positions[0])
+        changed += 1
+    return changed
+
+
 def reorder(db: Rekordbox6Database, pid: str, ordered_track_ids: list[str]) -> int:
     by_track: dict[str, list[Any]] = defaultdict(list)
     for song in _songs(db, pid):

@@ -40,6 +40,7 @@ from trackchat.models.playlist import (
     RemoveTracks,
     Rename,
     Reorder,
+    ReplaceTrack,
 )
 from trackchat.runtime import Runtime
 from trackchat.safety.plans import Outcome
@@ -204,6 +205,9 @@ def _plan_more(action: PlaylistAction, idx: LibraryIndex, lib: Library) -> Plann
             warnings,
         )
 
+    if isinstance(action, ReplaceTrack):
+        return _plan_replace(action, idx)
+
     if isinstance(action, Merge):
         sources = [_target(idx, ref, "playlist", "smart") for ref in action.sources]
         if len({s.id for s in sources}) < len(sources):
@@ -236,6 +240,51 @@ def _plan_more(action: PlaylistAction, idx: LibraryIndex, lib: Library) -> Plann
             warnings,
         )
     return None
+
+
+def _plan_replace(action: ReplaceTrack, idx: LibraryIndex) -> Planned:
+    old, new = action.track_id, action.with_track_id
+    _known(idx, [old, new])
+    if old == new:
+        raise PluginError(ErrorCode.INVALID_INPUT, "track_id and with_track_id are the same")
+    holding = [p for p, ids in idx.playlist_tracks.items() if old in ids]
+    if action.playlists:
+        wanted = [_target(idx, ref, "playlist").id for ref in action.playlists]
+        not_in = [idx.paths[p] for p in wanted if p not in holding]
+        if not_in:
+            raise PluginError(
+                ErrorCode.INVALID_INPUT, f"track {old} is not in: " + ", ".join(not_in[:10])
+            )
+        holding = list(dict.fromkeys(wanted))
+    if not holding:
+        raise PluginError(ErrorCode.INVALID_INPUT, f"track {old} is in no playlist")
+    holding.sort(key=lambda p: idx.paths[p])
+    changes: list[Change] = []
+    warnings = [
+        "Rating, My Tags, cues and play count stay with the old copy; "
+        "the old copy stays in the collection."
+    ]
+    for pid in holding:
+        path = idx.paths[pid]
+        ids = idx.playlist_tracks[pid]
+        pos = ids.index(old) + 1
+        if new in ids:
+            after = f"remove from {path} (the new copy is already there)"
+        else:
+            after = f"replace in {path} at position {pos}"
+        changes.append(
+            Change(track_id=old, label=label(idx.by_id[old], old), field="playlist", after=after)
+        )
+        if ids.count(old) > 1:
+            warnings.append(f"{path} has the old copy {ids.count(old)} times; it is put in once.")
+    return (
+        f"Swap {label(idx.by_id[old], old)!r} for track {new} in {len(holding)} playlist(s)",
+        changes,
+        len(holding),
+        lambda db: Outcome(writes_prb.replace_track(db, holding, old, new)),
+        [],
+        warnings,
+    )
 
 
 def _plan(action: PlaylistAction, idx: LibraryIndex) -> Planned:

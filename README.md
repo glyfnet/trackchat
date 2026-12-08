@@ -67,7 +67,7 @@ Claude for the library status, which shows the config file's path, and set
 | `/trackchat:clean-tags` | "tidy the tags in my Techno playlist" |
 | `/trackchat:gig-ready` | "is my Friday set ready to export?", "will it play on old CDJs?" |
 | `/trackchat:tracklist` | "which of these tracks do I own?" (paste a tracklist) |
-| `/trackchat:health-check` | "what's wrong with my library?" |
+| `/trackchat:health-check` | "what's wrong with my library?", "which MP3s should I upgrade?" |
 | `/trackchat:setup` | "set up the trackchat plugin", "why aren't the rekordbox tools working?" |
 
 You don't need the slash commands: Claude picks the right skill from what
