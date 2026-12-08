@@ -1,4 +1,4 @@
-.PHONY: setup fixture check lint format typecheck test test-unit
+.PHONY: setup fixture check lint format typecheck test test-unit docs icon
 
 # FIXTURE_ARGS, e.g. "--source /path/to/rekordbox --seed 2 -n 80" (spec §12.1)
 FIXTURE_ARGS ?=
@@ -27,5 +27,13 @@ test:
 test-unit:
 	uv run pytest tests/unit
 
+# Regenerate docs/tool-reference.md after changing a tool (NFR-07).
+docs:
+	uv run python scripts/gen_tool_reference.py
+
+icon:
+	uv run python scripts/make_icon.py
+
 check: lint typecheck test
 	uv run python scripts/check_no_tracked_db.py
+	uv run python scripts/gen_tool_reference.py --check
