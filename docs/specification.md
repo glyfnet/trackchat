@@ -808,7 +808,7 @@ Every task ends with `make check` passing.
 | T2 | `make_fixture.py` + manifest + `make setup`. **Confirm the survey's values against the fixture** (BPM ×100, Rating 0–5, StockDate, key notation), record the My Tag row shapes for Q-03, and update §6.3. *Done 2026-12-07; found the soft-deleted rows and the `IN_LAST` crash (survey)* | FR-70–74 |
 | T3 | Adapter: session, fingerprint, schema check, config; full `get_library_status`. *Done 2026-12-07: first call 0.14 s on the full encrypted copy* | FR-01–03, NFR-10, D-11 |
 | T4 | Index + `TrackQuery` + `core/filter.py` + `core/keys.py`; `search_tracks`, `get_track`. *Done 2026-12-07: index 0.195 s for 5,520 rows (2,721 live); searches 7–23 ms* | FR-10, 12, 13, NFR-03, 04 |
-| T5 | `find` skill | FR-11, FR-60 |
+| T5 | `find` skill. *Done 2026-12-07; `tests/unit/test_skills.py` checks every skill's frontmatter, FR IDs and that its required tools exist* | FR-11, FR-60 |
 | T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags` | FR-14 |
 | T7 | Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
 | T8 | `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
