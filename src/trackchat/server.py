@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from trackchat import __version__
 from trackchat.errors import ErrorCode, PluginError
+from trackchat.models.export import PlaylistExport
 from trackchat.models.gig import GigReadiness
 from trackchat.models.health import LibraryCheck, LibraryStats
 from trackchat.models.history import HistoryList, HistoryTracks
@@ -29,6 +30,7 @@ from trackchat.runtime import Runtime
 from trackchat.tools import (
     collection,
     edit,
+    export,
     gig,
     health,
     history,
@@ -218,6 +220,20 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         or missing. owned_track_ids is ready for a playlist create; missing_lines is
         the shopping list. lines pages the details with offset and limit."""
         return await rt.run(tracklist_tool.match_tracklist, rt, tracklist, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def export_playlist(
+        playlist: str,
+        format: Literal["m3u8", "csv", "setlist"] = "setlist",
+        with_paths: bool = True,
+    ) -> PlaylistExport:
+        """Export a playlist as text: m3u8 (for other players and apps), csv (artist,
+        title, BPM, key, genre, length, rating and path; with_paths=false leaves paths
+        out for sharing) or setlist (a numbered list with key, BPM and length to print).
+        Nothing is written: save content to the file the user asks for, using
+        suggested_filename if they give none."""
+        return await rt.run(export.export_playlist, rt, playlist, format, with_paths)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary

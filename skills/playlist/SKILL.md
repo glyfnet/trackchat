@@ -10,7 +10,8 @@ Every change is two steps: `plan_playlist_change` returns a preview and a
 token, the user agrees, then `apply_plan(token)` writes it.
 
 Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
-`search_tracks`, `plan_playlist_change`, `apply_plan`, `plan_restore`.
+`search_tracks`, `plan_playlist_change`, `apply_plan`, `plan_restore`,
+`export_playlist`.
 
 ## Steps
 
@@ -63,6 +64,16 @@ Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
    `needs_count_confirmation` is true, the user must state or agree to the
    number first; then pass `confirm_count` equal to `affected_count`.
 7. **Report** what changed and give the `backup_id`.
+
+## Exporting a playlist (FR-83)
+
+To share, print or move a playlist, call `export_playlist` with `m3u8`
+(other players and apps), `csv` (a spreadsheet; `with_paths: false` when
+sharing it with someone else) or `setlist` (a printable list with key, BPM
+and length). It writes nothing: save `content` with your own file tools to
+the path the user names, or to `suggested_filename` in the folder they
+choose. Mention `missing_files` if it isn't 0. No plan or `apply_plan` is
+involved.
 
 ## Rules
 

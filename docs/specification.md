@@ -465,6 +465,7 @@ depth-limited too.
 | `list_history` | R | FR-81 | `{since?, until?, offset, limit≤200}` → `{total, offset, sessions: [{id, name, date, track_count}]}`, newest first; folders are left out | `reads.history_sessions` |
 | `get_history_tracks` | R | FR-81 | `{session (ID, exact name, or a date with one session), offset, limit}` → `{session, total, offset, tracks}` in play order | `reads.history_songs` |
 | `match_tracklist` | R | FR-82 | `{tracklist (up to 500 lines), offset, limit}` → `{total_lines, counts, owned_track_ids, missing_lines, lines: [{line_no, input, artist, title, status: owned\|maybe\|missing, matches: [{track, score}]}]}` | `core/tracklist.py` |
+| `export_playlist` | R | FR-83 | `{playlist, format: m3u8\|csv\|setlist, with_paths=true}` → `{playlist, format, track_count, total_length_s, missing_files, suggested_filename, content}`. Writes nothing: Claude saves `content` with its own file tools | `core/export.py` |
 | `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}`, at most 200 tracks → `{mode, ordered: [TrackSummary], transitions: [{from_id, to_id, key_relation, bpm_change_pct, clash}], clash_count, total_length_s}` | `core/ordering.py` |
 
 ### 8.2 Plans
@@ -636,6 +637,17 @@ rarest first, at most 300). The score is 0.6 × title similarity + 0.4 ×
 the best pairing of artists (difflib ratios); a line with no artist is
 compared with "artists title". Owned is 0.85 or more, maybe 0.6 or more.
 200 lines against 20,000 synthetic tracks took 0.9 s (T24).
+
+### 9.7 Playlist export (`export.py`, FR-83)
+
+`m3u8`: `#EXTM3U`, then `#EXTINF:<seconds>,<artist> - <title>` and the
+stored `FolderPath` for each track. `csv`: `position, artist, title, bpm,
+key (Camelot), key_classic, genre, length (m:ss), rating, path`, written
+by the `csv` module. `setlist`: the playlist path, a "N tracks, h:mm:ss"
+line, then `N. <key> <bpm>  <artist> - <title>  (<m:ss>)`. A regular
+playlist keeps its order; a smart playlist is sorted by artist and title.
+At most 2,000 tracks. The tool returns the text, and Claude saves it, so
+`apply_plan` stays the only tool that writes.
 
 ## 10. Safety model (`safety/`)
 
@@ -886,6 +898,7 @@ Every task ends with `make check` passing.
 | T22 | *Done 2026-12-08.* `check_gig_ready` and the `gig-ready` skill | FR-66, FR-80 |
 | T23 | *Done 2026-12-08.* Play history: `list_history`, `get_history_tracks`, and `played_since` / `not_played_since` in `TrackQuery` | FR-81 |
 | T24 | *Done 2026-12-08.* `match_tracklist` and the `tracklist` skill | FR-67, FR-82 |
+| T25 | *Done 2026-12-08.* `export_playlist` (M3U8, CSV, setlist) and the playlist skill's export section | FR-83 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).

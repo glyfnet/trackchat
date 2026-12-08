@@ -12,6 +12,7 @@ that token after the user agrees (spec §10).
 | [`apply_plan`](#apply_plan) | writes |
 | [`check_gig_ready`](#check_gig_ready) | read-only |
 | [`check_library`](#check_library) | read-only |
+| [`export_playlist`](#export_playlist) | read-only |
 | [`find_compatible_tracks`](#find_compatible_tracks) | read-only |
 | [`get_history_tracks`](#get_history_tracks) | read-only |
 | [`get_library_stats`](#get_library_stats) | read-only |
@@ -1308,6 +1309,104 @@ Output:
     "limit"
   ],
   "title": "LibraryCheck",
+  "type": "object"
+}
+```
+
+</details>
+
+## export_playlist
+
+Export a playlist as text: m3u8 (for other players and apps), csv (artist, title, BPM, key, genre, length, rating and path; with_paths=false leaves paths out for sharing) or setlist (a numbered list with key, BPM and length to print). Nothing is written: save content to the file the user asks for, using suggested_filename if they give none.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `playlist` | string | yes | |
+| `format` | "m3u8" \\| "csv" \\| "setlist" |  | `"setlist"` |
+| `with_paths` | boolean |  | `true` |
+
+Returns `PlaylistExport`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "format": {
+      "default": "setlist",
+      "enum": [
+        "m3u8",
+        "csv",
+        "setlist"
+      ],
+      "title": "Format",
+      "type": "string"
+    },
+    "playlist": {
+      "title": "Playlist",
+      "type": "string"
+    },
+    "with_paths": {
+      "default": true,
+      "title": "With Paths",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "playlist"
+  ],
+  "title": "export_playlistArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "content": {
+      "title": "Content",
+      "type": "string"
+    },
+    "format": {
+      "title": "Format",
+      "type": "string"
+    },
+    "missing_files": {
+      "title": "Missing Files",
+      "type": "integer"
+    },
+    "playlist": {
+      "title": "Playlist",
+      "type": "string"
+    },
+    "suggested_filename": {
+      "title": "Suggested Filename",
+      "type": "string"
+    },
+    "total_length_s": {
+      "title": "Total Length S",
+      "type": "integer"
+    },
+    "track_count": {
+      "title": "Track Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "playlist",
+    "format",
+    "track_count",
+    "total_length_s",
+    "missing_files",
+    "suggested_filename",
+    "content"
+  ],
+  "title": "PlaylistExport",
   "type": "object"
 }
 ```
