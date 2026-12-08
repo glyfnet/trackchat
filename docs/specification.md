@@ -841,7 +841,7 @@ Every task ends with `make check` passing.
 | T16 | *Done 2026-12-08.* `plan_relink`, `plan_remove_tracks`, `plan_import`, plus `share/` file backup and restore (D-19) | FR-25, 43, 44, D-19 |
 | T17 | *Done 2026-12-08.* `clean-tags` skill | FR-64 |
 | T18 | *Done 2026-12-08.* `plan_convert` (applying is tested only where FFmpeg is installed) | FR-45 |
-| T19 | Tool reference generation in CI, install docs, release packaging (Q-06) | NFR-07, 09 |
+| T19 | *Done 2026-12-08.* Tool reference generation in CI (`scripts/gen_tool_reference.py --check` in CI and `make check`), install docs, release packaging (Q-06: the repo is its own marketplace), plugin icon (`scripts/make_icon.py`), CI actions off Node 20 | NFR-07, 09 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -850,7 +850,7 @@ playlists** (T7–T11). **M3, full v1** (T12–T19).
 
 | ID | Question | Settled in |
 | --- | --- | --- |
-| Q-06 | Distribution: a plugin marketplace repo, or a GitHub install? | T19 |
+| Q-06 | Distribution: a plugin marketplace repo, or a GitHub install? *T19: the repo is its own marketplace (`.claude-plugin/marketplace.json`, plugin at `./`), so `/plugin install rekordbox --marketplace glyfnet/claude-rekordbox` installs from GitHub. A separate marketplace repo can list it later without changes here.* | T19 |
 | Q-14 | Does `rekordboxAgent` write to `master.db` while the Rekordbox app is closed (cloud sync)? If it does, `apply_plan` must refuse while it runs, not just warn (D-22). | T7, by watching `local_usn` and file mtimes with only the agent running |
 | Q-15 | SmartList XML: `month` is confirmed for `IN_LAST`. Which other units exist (`day`? `week`? `year`?)? *T13 accepts `day` and `month` (what pyrekordbox evaluates), warning on `day`.* | Make a "last 7 days" smart list in Rekordbox and re-copy (needs the maintainer) |
 
