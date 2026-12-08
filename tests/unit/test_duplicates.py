@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from datetime import date
 
-from claude_rekordbox.core.duplicates import (
+from trackchat.core.duplicates import (
     duplicate_groups,
     duplicate_key,
     path_key,
     untagged_reasons,
 )
-from claude_rekordbox.core.keys import parse_key
-from claude_rekordbox.core.stats import added_recently, bpm_bucket, counts, never_played
-from claude_rekordbox.core.track import IndexedTrack
+from trackchat.core.keys import parse_key
+from trackchat.core.stats import added_recently, bpm_bucket, counts, never_played
+from trackchat.core.track import IndexedTrack
 
 
 def t(tid: str, **kw: object) -> IndexedTrack:

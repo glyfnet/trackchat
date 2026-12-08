@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "claude-rekordbox"
+name = "trackchat"
 version = "0.1.0"
 description = "Claude Code plugin for DJ library prep on a local Rekordbox 6/7 library"
 readme = "README.md"
@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.scripts]
-claude-rekordbox = "claude_rekordbox.__main__:main"
+trackchat = "trackchat.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -33,7 +33,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/claude_rekordbox"]
+packages = ["src/trackchat"]
 
 # --- ruff -------------------------------------------------------------------
 [tool.ruff]
@@ -46,11 +46,11 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "TID", "RUF"]
 
 # Only library/ may import the Rekordbox libraries (spec §3, NFR-05).
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"pyrekordbox".msg = "Only claude_rekordbox.library may import pyrekordbox (spec §3)."
-"rekordbox_edit".msg = "Only claude_rekordbox.library may import rekordbox_edit (spec §3)."
+"pyrekordbox".msg = "Only trackchat.library may import pyrekordbox (spec §3)."
+"rekordbox_edit".msg = "Only trackchat.library may import rekordbox_edit (spec §3)."
 
 [tool.ruff.lint.per-file-ignores]
-"src/claude_rekordbox/library/**" = ["TID251"]
+"src/trackchat/library/**" = ["TID251"]
 "scripts/make_fixture.py" = ["TID251"]
 "tests/integration/**" = ["TID251"]
 
@@ -74,5 +74,5 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["claude_rekordbox"]
+source = ["trackchat"]
 branch = true

@@ -19,8 +19,8 @@ from typing import Any
 
 from mcp import Client
 
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server
+from trackchat.runtime import Runtime
+from trackchat.server import build_server
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "tool-reference.md"
 

@@ -15,12 +15,12 @@ from pydantic import TypeAdapter
 from pyrekordbox import Rekordbox6Database
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library.index import LibraryIndex
-from claude_rekordbox.models.playlist import PlaylistAction
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import safety
-from claude_rekordbox.tools.playlist_change import plan_playlist_change
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library.index import LibraryIndex
+from trackchat.models.playlist import PlaylistAction
+from trackchat.runtime import Runtime
+from trackchat.tools import safety
+from trackchat.tools.playlist_change import plan_playlist_change
 
 ACTION: TypeAdapter[Any] = TypeAdapter(PlaylistAction)
 

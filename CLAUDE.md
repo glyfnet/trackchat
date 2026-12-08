@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-A Claude Code plugin (`rekordbox`) whose MCP server edits a local Rekordbox
+A Claude Code plugin (`trackchat`) whose MCP server edits a local Rekordbox
 6/7 library. The spec is the source of truth: read
 [docs/specification.md](docs/specification.md) before changing behaviour,
 and cite the FR/NFR/D IDs a change implements.
@@ -15,7 +15,7 @@ and cite the FR/NFR/D IDs a change implements.
 
 ## Rules that are easy to break
 
-- **Only `src/claude_rekordbox/library/` imports `pyrekordbox` or
+- **Only `src/trackchat/library/` imports `pyrekordbox` or
   `rekordbox_edit`.** Ruff rule TID251 enforces it.
 - **Nothing prints to stdout** in the server; stdout is the MCP transport.
   Log to stderr (D-12).

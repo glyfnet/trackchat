@@ -10,13 +10,13 @@ from typing import Any
 import pytest
 from mcp import Client
 
-from claude_rekordbox.library import processes
-from claude_rekordbox.library.index import LibraryIndex
-from claude_rekordbox.models.query import TrackQuery
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server
-from claude_rekordbox.tools import health
-from claude_rekordbox.tools.health import check_library, get_library_stats
+from trackchat.library import processes
+from trackchat.library.index import LibraryIndex
+from trackchat.models.query import TrackQuery
+from trackchat.runtime import Runtime
+from trackchat.server import build_server
+from trackchat.tools import health
+from trackchat.tools.health import check_library, get_library_stats
 
 
 @pytest.fixture(autouse=True)

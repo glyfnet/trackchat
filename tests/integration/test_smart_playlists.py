@@ -14,18 +14,18 @@ import pytest
 from pydantic import TypeAdapter
 from pyrekordbox.db6 import smartlist as upstream
 
-from claude_rekordbox.core import smart
-from claude_rekordbox.core.keys import parse_key
-from claude_rekordbox.core.track import normalise
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library.index import LibraryIndex
-from claude_rekordbox.library.reads import smart_conditions
-from claude_rekordbox.models.playlist import PlaylistAction
-from claude_rekordbox.models.query import TrackQuery
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import safety
-from claude_rekordbox.tools.playlist_change import plan_playlist_change, smart_lookups
-from claude_rekordbox.tools.search import search_tracks
+from trackchat.core import smart
+from trackchat.core.keys import parse_key
+from trackchat.core.track import normalise
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library.index import LibraryIndex
+from trackchat.library.reads import smart_conditions
+from trackchat.models.playlist import PlaylistAction
+from trackchat.models.query import TrackQuery
+from trackchat.runtime import Runtime
+from trackchat.tools import safety
+from trackchat.tools.playlist_change import plan_playlist_change, smart_lookups
+from trackchat.tools.search import search_tracks
 
 ACTION: TypeAdapter[Any] = TypeAdapter(PlaylistAction)
 

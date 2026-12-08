@@ -1,6 +1,6 @@
-# claude-rekordbox
+# TrackChat
 
-A Claude Code plugin, named `rekordbox`, for DJ library prep. It lets Claude
+A Claude Code plugin, named `trackchat`, for DJ library prep. It lets Claude
 read and edit your local Rekordbox 6/7 library: search tracks in plain
 language, fix tags, build and organise playlists, prep sets, and find
 missing files, duplicates and untagged tracks. Every change is previewed
@@ -26,14 +26,14 @@ so it is on your PATH.
 1. In Claude Code:
 
    ```text
-   /plugin install rekordbox --marketplace glyfnet/claude-rekordbox
+   /plugin install trackchat --marketplace glyfnet/trackchat
    ```
 
    On older Claude Code versions, add the marketplace first:
-   `/plugin marketplace add glyfnet/claude-rekordbox`, then
-   `/plugin install rekordbox@claude-rekordbox`.
+   `/plugin marketplace add glyfnet/trackchat`, then
+   `/plugin install trackchat@trackchat`.
 
-2. Run `/rekordbox:setup`. It checks that uv is installed, downloads the
+2. Run `/trackchat:setup`. It checks that uv is installed, downloads the
    Python dependencies into Claude Code's plugin data folder (this takes up
    to a minute the first time, then starts take under a second), finds your
    Rekordbox library and prints a report like this:
@@ -60,13 +60,13 @@ Claude for the library status, which shows the config file's path, and set
 
 | Skill | For example |
 | --- | --- |
-| `/rekordbox:find` | "unplayed deep house between 120 and 124 BPM in 8A or 9A" |
-| `/rekordbox:edit` | "strip (Original Mix) from my titles", "tag these Warmup" |
-| `/rekordbox:playlist` | "make a smart playlist of everything added this month" |
-| `/rekordbox:prep-set` | "a 90 minute warm-up from 118 to 124 BPM, saved in Gigs" |
-| `/rekordbox:clean-tags` | "tidy the tags in my Techno playlist" |
-| `/rekordbox:health-check` | "what's wrong with my library?" |
-| `/rekordbox:setup` | "set up the rekordbox plugin", "why aren't the rekordbox tools working?" |
+| `/trackchat:find` | "unplayed deep house between 120 and 124 BPM in 8A or 9A" |
+| `/trackchat:edit` | "strip (Original Mix) from my titles", "tag these Warmup" |
+| `/trackchat:playlist` | "make a smart playlist of everything added this month" |
+| `/trackchat:prep-set` | "a 90 minute warm-up from 118 to 124 BPM, saved in Gigs" |
+| `/trackchat:clean-tags` | "tidy the tags in my Techno playlist" |
+| `/trackchat:health-check` | "what's wrong with my library?" |
+| `/trackchat:setup` | "set up the trackchat plugin", "why aren't the rekordbox tools working?" |
 
 You don't need the slash commands: Claude picks the right skill from what
 you ask. The full list of tools is in
@@ -108,7 +108,7 @@ make fixture # sample ~50 tracks from your local library into tests/fixtures/
 make check   # lint, format check, mypy --strict, tests, tracked-database check,
              # and that docs/tool-reference.md is current
 make docs    # regenerate docs/tool-reference.md after changing a tool
-uv run claude-rekordbox doctor  # the setup check, against your config
+uv run trackchat doctor  # the setup check, against your config
 ```
 
 `make fixture` copies your library to a temp folder and samples it there;

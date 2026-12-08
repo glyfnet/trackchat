@@ -15,14 +15,14 @@ from typing import Any
 import pytest
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library import processes
-from claude_rekordbox.models.plan import Change
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.safety.plans import Outcome
-from claude_rekordbox.tools import safety
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library import processes
+from trackchat.models.plan import Change
+from trackchat.runtime import Runtime
+from trackchat.safety.plans import Outcome
+from trackchat.tools import safety
 
-NAME = "claude-rekordbox test playlist"
+NAME = "trackchat test playlist"
 
 
 @pytest.fixture

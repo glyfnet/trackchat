@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 from filelock import FileLock
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.models.plan import Change, ChangeEntry
-from claude_rekordbox.safety import backup, changelog, plans
-from claude_rekordbox.safety.lock import plugin_lock
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.models.plan import Change, ChangeEntry
+from trackchat.safety import backup, changelog, plans
+from trackchat.safety.lock import plugin_lock
 
 
 def plan(**kw: object) -> plans.StoredPlan:

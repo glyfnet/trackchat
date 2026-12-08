@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up or troubleshoot the rekordbox plugin. Checks the prerequisites (uv, and optionally FFmpeg), installs the plugin's Python dependencies, finds the Rekordbox library and explains how to turn on writes. Use when the user asks to install, set up or check the rekordbox plugin, or when its tools are missing or fail to start.
+description: Set up or troubleshoot the trackchat plugin. Checks the prerequisites (uv, and optionally FFmpeg), installs the plugin's Python dependencies, finds the Rekordbox library and explains how to turn on writes. Use when the user asks to install, set up or check the trackchat plugin, or when its tools are missing or fail to start.
 ---
 
 # Set up the plugin (NFR-09, FR-01, FR-03)
@@ -36,7 +36,7 @@ Tell the user these up front, in one short list, before running anything:
    first run takes up to a minute while uv downloads Python and packages:
 
    ```sh
-   UV_PROJECT_ENVIRONMENT="${CLAUDE_PLUGIN_DATA}/venv" uv run --project "${CLAUDE_PLUGIN_ROOT}" --frozen --no-dev --quiet claude-rekordbox doctor
+   UV_PROJECT_ENVIRONMENT="${CLAUDE_PLUGIN_DATA}/venv" uv run --project "${CLAUDE_PLUGIN_ROOT}" --frozen --no-dev --quiet trackchat doctor
    ```
 
    If uv itself fails (network, a proxy, disk space), show its error and
@@ -57,4 +57,4 @@ Tell the user these up front, in one short list, before running anything:
    Code). Then call `get_library_status` if it is available to confirm the
    server is up.
 5. Finish with what they can try, for example "find unplayed tracks over
-   125 BPM" or `/rekordbox:health-check`.
+   125 BPM" or `/trackchat:health-check`.

@@ -12,10 +12,10 @@ import pytest
 from pyrekordbox import Rekordbox6Database
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 
-from claude_rekordbox.core.keys import all_keys, parse_key
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import safety
-from claude_rekordbox.tools.edit import plan_track_edit
+from trackchat.core.keys import all_keys, parse_key
+from trackchat.runtime import Runtime
+from trackchat.tools import safety
+from trackchat.tools.edit import plan_track_edit
 
 
 @pytest.fixture

@@ -22,17 +22,17 @@ WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
 
 def data_dir() -> Path:
-    override = os.environ.get("CLAUDE_REKORDBOX_DATA_DIR")
+    override = os.environ.get("TRACKCHAT_DATA_DIR")
     if override:
         return Path(override).expanduser()
     home = Path.home()
     if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "claude-rekordbox"
+        return home / "Library" / "Application Support" / "trackchat"
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or str(home / "AppData" / "Local")
-        return Path(base) / "claude-rekordbox"
+        return Path(base) / "trackchat"
     base = os.environ.get("XDG_DATA_HOME") or str(home / ".local" / "share")
-    return Path(base) / "claude-rekordbox"
+    return Path(base) / "trackchat"
 
 
 def library_dirs(data: Path) -> list[Path]:
@@ -62,7 +62,7 @@ def inside(path: str, folder: Path) -> bool:
 
 def check_path(path: str, data: Path, libs: list[Path]) -> str | None:
     if inside(path, data):
-        return f"{path} is in the rekordbox plugin's data folder (config, backups, change log)"
+        return f"{path} is in the trackchat plugin's data folder (config, backups, change log)"
     if DB_FILES.search(path) and any(inside(path, d) for d in libs):
         return f"{path} is a Rekordbox database file"
     return None
@@ -81,7 +81,7 @@ def check_command(command: str, data: Path, libs: list[Path]) -> str | None:
     if os.name == "nt":
         folded = folded.lower()
     if any(v in folded for v in _spellings(data)):
-        return "the command touches the rekordbox plugin's data folder"
+        return "the command touches the trackchat plugin's data folder"
     if "writes_enabled" in command:
         return "only the user may change writes_enabled"
     if re.search(r"master\.db|masterPlaylists6\.xml", command, re.I):
@@ -108,7 +108,7 @@ def main() -> int:
         reason = check_command(str(args.get("command", "")), data, libs)
     if reason:
         print(
-            f"Blocked by the rekordbox plugin: {reason}. Library changes go through the "
+            f"Blocked by the trackchat plugin: {reason}. Library changes go through the "
             "plugin's plan_* and apply_plan tools; the user edits config.toml themselves.",
             file=sys.stderr,
         )

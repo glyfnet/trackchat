@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from mcp import Client
 
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server
+from trackchat.runtime import Runtime
+from trackchat.server import build_server
 
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
 SKILL_FILES = sorted(SKILLS.glob("*/SKILL.md"))

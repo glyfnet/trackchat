@@ -8,10 +8,10 @@ from typing import Any
 import pytest
 from mcp import Client
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library import processes
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server, tool_boundary
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library import processes
+from trackchat.runtime import Runtime
+from trackchat.server import build_server, tool_boundary
 
 
 def run(coro: Any) -> Any:

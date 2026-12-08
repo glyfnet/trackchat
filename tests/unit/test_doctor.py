@@ -1,4 +1,4 @@
-"""`claude-rekordbox doctor`, the setup check, and the setup hook (NFR-09)."""
+"""`trackchat doctor`, the setup check, and the setup hook (NFR-09)."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from claude_rekordbox import __main__ as entry
-from claude_rekordbox import doctor
-from claude_rekordbox.library import processes
-from claude_rekordbox.runtime import Runtime
+from trackchat import __main__ as entry
+from trackchat import doctor
+from trackchat.library import processes
+from trackchat.runtime import Runtime
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,8 +81,8 @@ def test_entry_point_runs_doctor(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (tmp_path / "config.toml").write_text(f'db_path = "{(tmp_path / "x.db").as_posix()}"\n')
-    monkeypatch.setenv("CLAUDE_REKORDBOX_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(sys, "argv", ["claude-rekordbox", "doctor"])
+    monkeypatch.setenv("TRACKCHAT_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["trackchat", "doctor"])
     with pytest.raises(SystemExit) as exc:
         entry.main()
     assert exc.value.code == 1
@@ -92,7 +92,7 @@ def test_entry_point_runs_doctor(
 def test_entry_point_rejects_unknown_args(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["claude-rekordbox", "nope"])
+    monkeypatch.setattr(sys, "argv", ["trackchat", "nope"])
     with pytest.raises(SystemExit) as exc:
         entry.main()
     assert exc.value.code == 2
@@ -103,7 +103,7 @@ def test_entry_point_rejects_unknown_args(
 def test_setup_skill_uses_the_manifest_command() -> None:
     """The skill installs exactly what the server will run, without dev tools."""
     manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
-    server = manifest["mcpServers"]["rekordbox"]
+    server = manifest["mcpServers"]["trackchat"]
     assert "--no-dev" in server["args"]
     skill = (ROOT / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8")
     command = re.search(r"^\s*UV_PROJECT_ENVIRONMENT=.*$", skill, re.MULTILINE)

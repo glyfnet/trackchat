@@ -1,0 +1,361 @@
+"""MCP wiring only: registers tools and maps errors (spec §3, D-20).
+
+Stdout belongs to the MCP stdio transport (D-12); nothing here prints.
+"""
+
+import functools
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Literal, ParamSpec, TypeVar
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from pydantic import BaseModel
+
+from trackchat import __version__
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.models.health import LibraryCheck, LibraryStats
+from trackchat.models.plan import ApplyResult, BackupList, ChangeList, Plan
+from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
+from trackchat.models.query import TrackQuery
+from trackchat.models.status import LibraryStatus
+from trackchat.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
+from trackchat.runtime import Runtime
+from trackchat.tools import (
+    collection,
+    edit,
+    health,
+    my_tags,
+    playlist_change,
+    playlists,
+    safety,
+    search,
+    sets,
+)
+from trackchat.tools.status import library_status
+
+log = logging.getLogger("trackchat")
+
+P = ParamSpec("P")
+M = TypeVar("M", bound=BaseModel)
+
+#: R and P tools (spec §8): they never write.
+READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+#: apply_plan only (D-20).
+WRITES = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
+)
+
+INSTRUCTIONS = (
+    "Tools for a local Rekordbox library. Every change is two steps: a plan_* tool returns "
+    "a preview and a token, the user confirms, then apply_plan(token) writes it. "
+    "Errors carry a stable code such as REKORDBOX_RUNNING or WRITES_DISABLED."
+)
+
+
+def compact_result(model: BaseModel) -> CallToolResult:
+    """Structured output in full, plus a compact text copy (spec §8 output size).
+
+    The SDK's default text copy is JSON indented by two spaces, which doubles
+    the size of a page of tracks. The text omits null fields; the structured
+    content keeps every field and is still validated against the output model.
+    """
+    text = model.model_dump_json(exclude_none=True)
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)],
+        structured_content=model.model_dump(mode="json"),
+    )
+
+
+def tool_boundary(fn: Callable[P, Awaitable[M]]) -> Callable[P, Awaitable[CallToolResult]]:
+    """Map every exception to a coded ToolError (D-20, NFR-13) and compact the result.
+
+    Without this, the SDK shows the model only "Error executing tool <name>".
+    `functools.wraps` keeps the original signature, so the SDK still derives
+    the input and output schemas from `fn`.
+    """
+
+    @functools.wraps(fn)
+    async def wrapper(*args: P.args, **kwargs: P.kwargs) -> CallToolResult:
+        try:
+            return compact_result(await fn(*args, **kwargs))
+        except PluginError as exc:
+            log.info("tool %s failed: %s", fn.__name__, exc.code)
+            raise ToolError(exc.as_text()) from exc
+        except ToolError:
+            raise
+        except Exception as exc:
+            log.exception("tool %s crashed", fn.__name__)
+            internal = PluginError(ErrorCode.INTERNAL, f"{type(exc).__name__}: {exc}")
+            raise ToolError(internal.as_text()) from exc
+
+    return wrapper
+
+
+def build_server(runtime: Runtime | None = None) -> MCPServer:
+    rt = runtime if runtime is not None else Runtime()
+    server = MCPServer(name="trackchat", version=__version__, instructions=INSTRUCTIONS)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_library_status() -> LibraryStatus:
+        """Report the library path, whether Rekordbox is running, whether writes are
+        enabled (and how to enable them), and track and playlist counts. Call this first."""
+        return await rt.run(library_status, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def search_tracks(query: TrackQuery) -> TrackPage:
+        """Search the collection. All set filters must match (AND); values within one list
+        field are alternatives (OR). Returns at most page_size tracks plus the total count;
+        page with offset. query_echo shows how the query was understood: tell the user."""
+        return await rt.run(search.search_tracks, rt, query)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_track(track_id: str) -> TrackDetail:
+        """Full detail for one track: tags, file, cues, My Tags, playlists and play history."""
+        return await rt.run(search.get_track, rt, track_id)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_playlists(
+        under_path: str | None = None,
+        depth: int | None = None,
+        count_smart: bool = False,
+        offset: int = 0,
+        limit: int = 200,
+    ) -> PlaylistList:
+        """List folders, playlists and smart playlists depth-first with their paths
+        ("Folder/Sub/Name"). under_path limits it to one folder; depth=1 shows only the
+        first level. count is tracks for a playlist and children for a folder; smart
+        playlists are counted only with count_smart=true (slower)."""
+        return await rt.run(
+            playlists.list_playlists, rt, under_path, depth, count_smart, offset, limit
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_playlist_tracks(
+        playlist: str, offset: int = 0, limit: int | None = None
+    ) -> TrackPage:
+        """Tracks in a playlist in their playlist order (a smart playlist's current matches,
+        by artist). playlist is a path, a unique name, or an ID from list_playlists."""
+        return await rt.run(playlists.get_playlist_tracks, rt, playlist, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_my_tags() -> MyTagTree:
+        """My Tag sections and their tags, with how many tracks carry each tag."""
+        return await rt.run(playlists.list_my_tags, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_library_stats(scope: TrackQuery | None = None) -> LibraryStats:
+        """Counts by genre (top 30), key, 5-BPM bucket, format and rating, plus total
+        length, never-played tracks and tracks added in the last 30 days. scope narrows
+        it with any search_tracks filters (limit and offset are ignored)."""
+        return await rt.run(health.get_library_stats, rt, scope)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def check_library(
+        checks: list[Literal["missing_files", "duplicates", "untagged"]] | None = None,
+        scope: TrackQuery | None = None,
+        strict_duplicates: bool = False,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> LibraryCheck:
+        """Find problems: missing_files (the audio file isn't on disk), duplicates (same
+        file, or same artist and title; "(Original Mix)" and "(Extended Mix)" are ignored
+        unless strict_duplicates) and untagged (no artist, genre, BPM or key, or not
+        analysed). Default: all three. totals gives the full counts; offset and limit
+        page each list separately. scope narrows it with search_tracks filters."""
+        return await rt.run(
+            health.check_library, rt, checks, scope, strict_duplicates, offset, limit
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def find_compatible_tracks(
+        track_id: str,
+        bpm_tolerance_pct: float | None = None,
+        include_half_double: bool = False,
+        extra: TrackQuery | None = None,
+    ) -> CompatiblePage:
+        """Tracks that mix with one track: a compatible key (same, one step either way
+        on the Camelot wheel, or the relative major/minor) and a BPM within the tolerance
+        (default from config, 6%). include_half_double also matches half and double
+        tempo. extra narrows further with any search_tracks filter (not BPM or key) and
+        sets limit, offset and sort. Closest matches come first."""
+        return await rt.run(
+            sets.find_compatible_tracks, rt, track_id, bpm_tolerance_pct, include_half_double, extra
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def order_tracks(
+        track_ids: list[str] | None = None,
+        playlist: str | None = None,
+        mode: Literal["harmonic", "bpm_ramp"] = "harmonic",
+        direction: Literal["up", "down", "peak"] = "up",
+        peak_at: float = 0.7,
+        start_track_id: str | None = None,
+    ) -> OrderedSet:
+        """Suggest a play order for up to 200 tracks (track_ids or a playlist); writes
+        nothing. harmonic chains compatible keys with small BPM steps, starting at
+        start_track_id or the slowest track. bpm_ramp sorts by BPM: up, down, or peak
+        (rising to the fastest track at peak_at, a fraction of the set, then falling).
+        Returns each transition with its key relation, BPM change and whether it
+        clashes. To save the order, plan a playlist create or reorder."""
+        return await rt.run(
+            sets.order_tracks, rt, track_ids, playlist, mode, direction, peak_at, start_track_id
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_track_edit(
+        field: str,
+        value: str | None = None,
+        match: str | None = None,
+        replace: str | None = None,
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+    ) -> Plan:
+        """Preview a change to one field on many tracks; nothing is written. Fields:
+        Title, Comment, ArtistName, AlbumName, ComposerName, Genre, Label, ISRC, TrackNo,
+        DiscNo, ReleaseYear, Rating (0-5), Remixer, OriginalArtist, Colour (a colour name,
+        or "none") and Key (Camelot or classic, or "none"). Give value to set it, or
+        match + replace to replace text inside it (not for Colour or Key). Target tracks
+        with track_ids (from search_tracks) or a query (every match, ignoring limit).
+        Show the plan to the user, then apply_plan."""
+        return await rt.run(
+            edit.plan_track_edit, rt, field, value, match, replace, track_ids, query
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_my_tags(
+        add: list[str] | None = None,
+        remove: list[str] | None = None,
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        create_missing_in: str | None = None,
+    ) -> Plan:
+        """Preview adding and removing My Tags on tracks; nothing is written. Tags are
+        names from list_my_tags, or "Section/Tag" when a name is in two sections. A tag
+        to add that doesn't exist is created only if create_missing_in names a section
+        (created too if new). Target tracks with track_ids or a query (every match).
+        Show the plan to the user, then apply_plan."""
+        return await rt.run(
+            my_tags.plan_my_tags, rt, add, remove, track_ids, query, create_missing_in
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_playlist_change(action: PlaylistAction) -> Plan:
+        """Preview one playlist change; nothing is written. action is one of: create
+        (name, parent_path, track_ids), create_folder (name, parent_path), add_tracks
+        (playlist, track_ids, position), remove_tracks (playlist, track_ids; the tracks
+        stay in the collection), reorder (playlist, ordered_track_ids: every track now
+        in it), rename (playlist, new_name), move (playlist, new_parent_path, position),
+        delete (playlist, recursive: needed for a folder that is not empty),
+        create_smart (name, parent_path, match: all|any, conditions), duplicate (playlist,
+        new_name, parent_path) and merge (sources, target_name, parent_path; duplicates
+        left out). Playlists are given as "Folder/Name" paths, unique names or IDs.
+        Show the plan to the user, then apply_plan."""
+        return await rt.run(playlist_change.plan_playlist_change, rt, action)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_relink(
+        match: str,
+        replace: str,
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        allow_missing: bool = False,
+        allow_mismatch: bool = False,
+    ) -> Plan:
+        """Preview pointing tracks at moved files: replace match with replace in their
+        file paths, for example an old drive or folder name. Tracks whose new file is
+        missing, or a different length while the track has cues, are skipped unless
+        allow_missing or allow_mismatch. Show the plan to the user, then apply_plan."""
+        return await rt.run(
+            collection.plan_relink,
+            rt,
+            match,
+            replace,
+            track_ids,
+            query,
+            allow_missing,
+            allow_mismatch,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_remove_tracks(track_ids: list[str], delete_files: bool = False) -> Plan:
+        """Preview removing tracks from the collection (with their cues, history,
+        playlist entries and My Tags). delete_files also deletes the audio files, which
+        the backup cannot restore; applying that needs confirm_delete_files=true after
+        the user explicitly agrees. Show the plan to the user, then apply_plan."""
+        return await rt.run(collection.plan_remove_tracks, rt, track_ids, delete_files)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_import(
+        paths: list[str], recurse: bool = False, playlist: str | None = None
+    ) -> Plan:
+        """Preview adding audio files or folders to the collection, optionally into a
+        regular playlist. Folders need recurse=true after the user agrees to import
+        everything inside. Files already in the collection are skipped. Show the plan,
+        then apply_plan."""
+        return await rt.run(collection.plan_import, rt, paths, recurse, playlist)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_convert(
+        format_out: Literal["aiff", "wav", "flac", "mp3"],
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        delete_originals: Literal["none", "lossless", "all"] = "none",
+    ) -> Plan:
+        """Preview re-encoding tracks to another format (for example FLAC to AIFF for
+        older CDJs), keeping cues and analysis. Needs FFmpeg. New files go next to the
+        originals; delete_originals other than none deletes the old files and needs
+        confirm_delete_files=true when applying. Show the plan, then apply_plan."""
+        return await rt.run(
+            collection.plan_convert, rt, format_out, track_ids, query, delete_originals
+        )
+
+    @server.tool(annotations=WRITES)
+    @tool_boundary
+    async def apply_plan(
+        token: str, confirm_count: int | None = None, confirm_delete_files: bool = False
+    ) -> ApplyResult:
+        """Write a previewed plan to the library. Only call this after showing the plan to
+        the user and getting their go-ahead. Takes a backup first. confirm_count must equal
+        the plan's affected_count when needs_count_confirmation is true; pass it only when
+        the user stated or clearly agreed to that number."""
+        return await rt.run(safety.apply_plan, rt, token, confirm_count, confirm_delete_files)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_restore(backup_id: str) -> Plan:
+        """Preview restoring the whole library from one of this plugin's backups
+        (list_backups). Apply with apply_plan; the current state is backed up first."""
+        return await rt.run(safety.plan_restore, rt, backup_id)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_backups() -> BackupList:
+        """This plugin's library backups, newest first."""
+        return await rt.run(safety.list_backups, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_changes(offset: int = 0, limit: int = 50) -> ChangeList:
+        """Changes this plugin has applied, newest first, with the backup taken before each."""
+        return await rt.run(safety.list_changes, rt, offset, limit)
+
+    return server

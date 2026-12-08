@@ -12,12 +12,12 @@ import pytest
 from pyrekordbox import Rekordbox6Database
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library.index import LibraryIndex
-from claude_rekordbox.models.query import TrackQuery
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import safety
-from claude_rekordbox.tools.my_tags import plan_my_tags
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library.index import LibraryIndex
+from trackchat.models.query import TrackQuery
+from trackchat.runtime import Runtime
+from trackchat.tools import safety
+from trackchat.tools.my_tags import plan_my_tags
 
 UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 

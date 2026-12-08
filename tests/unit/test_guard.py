@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from claude_rekordbox.config import DATA_DIR_ENV, default_data_dir
+from trackchat.config import DATA_DIR_ENV, default_data_dir
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "hooks" / "guard.py"
 
 
 def run(event: dict[str, object], data: Path) -> subprocess.CompletedProcess[str]:
-    env = {"CLAUDE_REKORDBOX_DATA_DIR": str(data), "PATH": "", "HOME": str(Path.home())}
+    env = {"TRACKCHAT_DATA_DIR": str(data), "PATH": "", "HOME": str(Path.home())}
     if sys.platform == "win32":
         import os
 
@@ -53,7 +53,7 @@ def data(tmp_path: Path) -> Path:
 
 def test_blocks_config_edit(data: Path) -> None:
     r = run({"tool_name": "Edit", "tool_input": {"file_path": str(data / "config.toml")}}, data)
-    assert r.returncode == 2 and "rekordbox plugin" in r.stderr
+    assert r.returncode == 2 and "trackchat plugin" in r.stderr
 
 
 def test_blocks_backup_write(data: Path) -> None:

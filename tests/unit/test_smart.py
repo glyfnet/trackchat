@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from claude_rekordbox.core.smart import (
+from trackchat.core.smart import (
     Lookups,
     Raw,
     describe,
@@ -16,8 +16,8 @@ from claude_rekordbox.core.smart import (
     to_raw,
     unsigned32,
 )
-from claude_rekordbox.core.track import normalise
-from claude_rekordbox.errors import ErrorCode, PluginError
+from trackchat.core.track import normalise
+from trackchat.errors import ErrorCode, PluginError
 
 LK = Lookups(
     my_tag_ids={"warmup": "3457673053", "peak": "12"},
