@@ -15,6 +15,7 @@ from filelock import Timeout
 from pyrekordbox import Rekordbox6Database
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 from rekordbox_edit.errors import (
+    ConvertAborted,
     DatabaseBusyError,
     DependencyMissingError,
     InputError,
@@ -59,6 +60,13 @@ def map_upstream(exc: BaseException) -> PluginError | None:
         return PluginError(ErrorCode.LOCKED, str(exc))
     if isinstance(exc, InputError):
         return PluginError(ErrorCode.INVALID_INPUT, str(exc))
+    if isinstance(exc, ConvertAborted):
+        # Each file commits on its own (survey), so earlier files stay converted.
+        return PluginError(
+            ErrorCode.WRITE_FAILED,
+            f"conversion stopped at {exc.failed_path}: {exc}. {exc.converted} file(s) were "
+            f"already converted and saved; {exc.not_attempted} not attempted",
+        )
     if isinstance(exc, DependencyMissingError):
         return PluginError(ErrorCode.FFMPEG_MISSING, str(exc))
     return None

@@ -187,6 +187,13 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
   orphan checks look at all of them.
 - `FolderPath` edits and `convert` rewrite the path tag inside the ANLZ
   files on disk.
+- `convert` (T18, 2026-12-08): output formats are `mp3, flac, aiff, wav`;
+  only FLAC, ALAC, WAV and AIFF sources are convertible (MP3, AAC, MP4 skip
+  as `unsupported_source_format`). Its dry run calls `require_ffmpeg()`
+  but probes nothing (classification uses DB values). It commits **each
+  file in its own transaction**; a failure raises `ConvertAborted` with
+  `converted`, `not_attempted` and `failed_path`, earlier files staying
+  committed.
 - `FolderPath` validation (T16, 2026-12-08): a missing target skips as
   `file_not_found`; a target of exactly the stored `FileSize` is accepted
   without probing; any other target is probed with `ffprobe`

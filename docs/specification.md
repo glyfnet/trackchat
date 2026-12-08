@@ -472,7 +472,7 @@ IDs at plan time and lists those IDs in the plan.
 | `plan_relink` | FR-25 | `{track_ids\|query, match, replace, allow_missing=false, allow_mismatch=false}`. Skips are explained in warnings; relinking to a file whose size differs needs FFmpeg's `ffprobe` (`FFMPEG_MISSING`) | RBE `edit FolderPath` |
 | `plan_remove_tracks` | FR-43 | `{track_ids, delete_files=false}`. Each change shows the track's playlist and My Tag counts; `delete_files` sets `needs_file_delete_confirmation` and warns that backups don't hold audio | RBE `remove` |
 | `plan_import` | FR-44 | `{paths, recurse=false, playlist?}`. A folder needs `recurse=true`; the playlist is resolved like any other, then passed to RBE by name, so a name shared by two regular playlists is refused. Tags are read with mutagen (no FFmpeg) | RBE `import_tracks` |
-| `plan_convert` | FR-45 | `{track_ids\|query, format_out, delete_originals: none\|…}` | RBE `convert` (needs FFmpeg; refuses to plan if FFmpeg is missing) |
+| `plan_convert` | FR-45 | `{track_ids\|query, format_out: aiff\|wav\|flac\|mp3, delete_originals: none\|lossless\|all}`. Only lossless sources convert (others skip as `unsupported_source_format`). `delete_originals` other than `none` sets `needs_file_delete_confirmation`. **Exception to the one-transaction rule:** RBE commits each file separately, so a failure leaves earlier files converted; the plan warns, and `WRITE_FAILED` says how many were done | RBE `convert` (needs FFmpeg; refuses to plan if FFmpeg is missing) |
 | `plan_restore` | FR-54 | `{backup_id}` | `safety/backup.py` |
 
 ### 8.3 `PlaylistAction` variants
@@ -840,7 +840,7 @@ Every task ends with `make check` passing.
 | T15 | *Done 2026-12-08.* `plan_my_tags` (after Q-03) | FR-23 |
 | T16 | *Done 2026-12-08.* `plan_relink`, `plan_remove_tracks`, `plan_import`, plus `share/` file backup and restore (D-19) | FR-25, 43, 44, D-19 |
 | T17 | *Done 2026-12-08.* `clean-tags` skill | FR-64 |
-| T18 | `plan_convert` | FR-45 |
+| T18 | *Done 2026-12-08.* `plan_convert` (applying is tested only where FFmpeg is installed) | FR-45 |
 | T19 | Tool reference generation in CI, install docs, release packaging (Q-06) | NFR-07, 09 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and

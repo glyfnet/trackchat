@@ -169,3 +169,60 @@ def plan_import(
         skipped=skipped,
         warnings=warnings,
     )
+
+
+def plan_convert(
+    rt: Runtime,
+    format_out: str,
+    track_ids: list[str] | None = None,
+    query: TrackQuery | None = None,
+    delete_originals: str = "none",
+) -> Plan:
+    """Re-encode tracks (for example FLAC to AIFF), keeping cues and analysis (FR-45)."""
+    state = rt.load_config()
+    lib = rt.library(state)
+    idx = lib.index()
+    ids = resolve_track_ids(rt, track_ids, query)
+    fmt = format_out.lower()
+    ops, skipped = writes_rbe.plan_convert(lib.db(), ids, fmt, delete_originals)
+    changes = [
+        Change(
+            track_id=op.id,
+            label=label(idx.by_id.get(op.id), op.id),
+            field="file",
+            before=f"{op.source_file_type} {op.source_path}",
+            after=f"{op.output_file_type} {op.output_path}",
+        )
+        for op in ops
+    ]
+    warnings = [
+        "Each file is converted and saved on its own: if one fails, the ones before it "
+        "stay converted.",
+        "The new files are written next to the originals. Restoring the backup points the "
+        "tracks back at the originals but leaves the new files on disk.",
+    ]
+    if fmt == "mp3":
+        warnings.append("MP3 is lossy: some audio quality is lost.")
+    if delete_originals != "none":
+        warnings.append(
+            "Original files will be deleted"
+            + (" when the conversion is lossless" if delete_originals == "lossless" else "")
+            + ". The backup does NOT keep audio files."
+        )
+    converted = [op.id for op in ops]
+    return register_plan(
+        rt,
+        lib,
+        state,
+        kind="convert",
+        summary=f"Convert {len(ops)} track(s) to {fmt.upper()}"
+        + ("" if delete_originals == "none" else f", deleting originals ({delete_originals})"),
+        changes=changes,
+        affected_count=len(ops),
+        engine="rbe",
+        run=lambda db: writes_rbe.apply_convert(db, converted, fmt, delete_originals, ops),
+        skipped=skipped,
+        warnings=warnings,
+        needs_file_delete_confirmation=delete_originals != "none",
+        share_files=share_files(lib.db(), converted),
+    )
