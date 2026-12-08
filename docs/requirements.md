@@ -1,4 +1,4 @@
-# Requirements: claude-rekordbox
+# Requirements: trackchat
 
 Status: **draft for review**. Each requirement has a stable ID that the
 spec and every later task refer to. Priority: **M** = must have for v1,

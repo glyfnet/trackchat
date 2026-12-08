@@ -10,15 +10,15 @@ from typing import Any
 import pytest
 from mcp import Client
 
-from claude_rekordbox.core.keys import compatible, parse_key
-from claude_rekordbox.core.ordering import bpm_compatible
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library import processes
-from claude_rekordbox.library.index import LibraryIndex
-from claude_rekordbox.models.query import TrackQuery
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server
-from claude_rekordbox.tools.sets import find_compatible_tracks, order_tracks
+from trackchat.core.keys import compatible, parse_key
+from trackchat.core.ordering import bpm_compatible
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library import processes
+from trackchat.library.index import LibraryIndex
+from trackchat.models.query import TrackQuery
+from trackchat.runtime import Runtime
+from trackchat.server import build_server
+from trackchat.tools.sets import find_compatible_tracks, order_tracks
 
 
 @pytest.fixture(autouse=True)

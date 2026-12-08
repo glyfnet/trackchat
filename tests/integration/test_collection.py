@@ -15,12 +15,12 @@ from typing import Any
 
 import pytest
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library.index import LibraryIndex
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.safety.backup import load_meta
-from claude_rekordbox.tools import safety
-from claude_rekordbox.tools.collection import plan_import, plan_relink, plan_remove_tracks
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library.index import LibraryIndex
+from trackchat.runtime import Runtime
+from trackchat.safety.backup import load_meta
+from trackchat.tools import safety
+from trackchat.tools.collection import plan_import, plan_relink, plan_remove_tracks
 
 
 @pytest.fixture

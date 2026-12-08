@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from claude_rekordbox.library import fingerprint, processes
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.safety.backup import latest_backup_time
-from claude_rekordbox.tools.status import decide_mode, library_status
+from trackchat.library import fingerprint, processes
+from trackchat.runtime import Runtime
+from trackchat.safety.backup import latest_backup_time
+from trackchat.tools.status import decide_mode, library_status
 
 
 @pytest.fixture(autouse=True)

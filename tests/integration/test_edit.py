@@ -12,13 +12,13 @@ import pytest
 from mcp import Client
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library import processes
-from claude_rekordbox.models.query import TrackQuery
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server
-from claude_rekordbox.tools import safety
-from claude_rekordbox.tools.edit import plan_track_edit
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library import processes
+from trackchat.models.query import TrackQuery
+from trackchat.runtime import Runtime
+from trackchat.server import build_server
+from trackchat.tools import safety
+from trackchat.tools.edit import plan_track_edit
 
 
 @pytest.fixture
@@ -153,7 +153,7 @@ def test_outside_change_makes_plan_stale(rt: Runtime, library_dir: Path, ids: li
 
 
 def test_search_sees_the_edit(rt: Runtime, ids: list[str]) -> None:
-    from claude_rekordbox.tools.search import search_tracks
+    from trackchat.tools.search import search_tracks
 
     safety.apply_plan(rt, plan_track_edit(rt, "Genre", value="Zz Unique", track_ids=ids[:1]).token)
     page = search_tracks(rt, TrackQuery(genre=["zz unique"]))

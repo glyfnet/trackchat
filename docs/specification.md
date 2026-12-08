@@ -1,4 +1,4 @@
-# Specification: claude-rekordbox
+# Specification: trackchat
 
 Status: **draft v0.2** (2026-12-06). This is the source of truth for the
 build. Every task names the FR, NFR or D IDs it implements from
@@ -18,7 +18,7 @@ not live in the plugin root).
 
 ## 1. Summary
 
-claude-rekordbox is a Claude Code plugin with two parts:
+trackchat is a Claude Code plugin with two parts:
 
 1. A **local MCP server** in Python, run over stdio. It reads and writes
    the user's Rekordbox 6/7 library through **rekordbox-edit 0.13.3** and
@@ -44,20 +44,21 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-08 | **Plan, then apply.** Every write is two calls: `plan_*` returns a preview and a token, and `apply_plan(token)` executes it. Plans may be made in read-only mode, but cannot be applied. | Claude can't apply a change it hasn't shown. FR-03 is enforced at apply time. |
 | D-09 | **rekordbox-edit plans are replayed with its own `ops` argument.** We call `edit(db, req, dry_run=True)` to plan and `edit(db, req, ops=planned_ops)` to apply. The same applies to `import_tracks` and `remove`. | RBE then re-checks each op itself and reports `db_or_fs_changed` for a row that is gone or a file check that now fails. *Contract test (T7):* it does **not** compare field values, so a value changed after planning would be overwritten; the plugin's fingerprint check (`PLAN_STALE`, §10.2 step 4) is the guard against that. |
 | D-10 | **A backup is the full library state that the plugin writes to:** `master.db`, `master.db-wal`, `master.db-shm` and `masterPlaylists6.xml`. | pyrekordbox updates `masterPlaylists6.xml` on playlist changes (`database.py`, `commit()`), so restoring the DB alone would leave the two out of sync. |
-| D-11 | **Per-user state goes in platformdirs folders** (`user_data_dir("claude-rekordbox")`). Config is TOML, read with stdlib `tomllib`. | platformdirs is already a rekordbox-edit dependency, so there's no new package. |
+| D-11 | **Per-user state goes in platformdirs folders** (`user_data_dir("trackchat")`). Config is TOML, read with stdlib `tomllib`. | platformdirs is already a rekordbox-edit dependency, so there's no new package. |
 | D-12 | **Stdout is reserved for MCP.** All logging goes to stderr and an optional debug log file. | The stdio transport breaks if anything else is printed. |
 | D-13 | **Tooling:** uv, ruff, mypy (strict), pytest + pytest-cov, and `make`. | Same family as rekordbox-edit. A small, standard set. |
 | D-14 | **The venv lives in `${CLAUDE_PLUGIN_DATA}`, not the plugin root.** The manifest sets `UV_PROJECT_ENVIRONMENT=${CLAUDE_PLUGIN_DATA}/venv`, and `uv run --frozen` syncs it from `uv.lock` on start. | Claude Code copies each plugin version to its own cache folder and removes old ones 14 days after an update, and its docs say "don't write state" in `${CLAUDE_PLUGIN_ROOT}`. `${CLAUDE_PLUGIN_DATA}` persists across updates, and `${...}` is expanded in an MCP server's `command`, `args` and `env`. |
-| D-15 | **The plugin's `name` must not start with `claude-`.** Claude Code rejects names starting with `claude-`, `anthropic-` or `cc-plugin-`. The repo can stay `claude-rekordbox`, but `plugin.json` uses `rekordbox` (D-23). | Validation error at install. |
+| D-15 | **The plugin's `name` must not start with `claude-`.** Claude Code rejects names starting with `claude-`, `anthropic-` or `cc-plugin-`. The repo can stay `trackchat`, but `plugin.json` uses `rekordbox` (D-23). | Validation error at install. |
 | D-16 | **PRB plans commit exactly once.** `writes_prb.py` never calls a pyrekordbox function that commits internally (`remove_from_playlist`, `update_content_path`, `update_content_filename` with `commit=True`). Playlist removal is done in the adapter: delete the `DjmdSongPlaylist` rows, then renumber `TrackNo`, all before one `db.commit()`. A contract test patches `commit` and fails if it is called more than once per plan. | Otherwise a failure halfway through a plan leaves a partly applied change in the DB, and the "rollback on error" promise in §10.2 does not hold. |
 | D-17 | **Isolate pyrekordbox's process-global change tracker.** The read handle never assigns to ORM attributes. Before a write handle executes, the adapter calls `RekordboxAgentRegistry.clear_buffer()`. After every apply it also clears `__update_history__`. | The tracker's buffer is a class attribute shared by every handle in the process (survey). Stale entries from earlier work would otherwise be stamped by the next `commit()`, and the history list grows without limit in a long-running server. |
-| D-18 | **Every apply also takes rekordbox-edit's lock**, `rekordbox_edit.locking.database_lock(db_dir, "claude-rekordbox", 5 s)`, around the backup and the write. *Revised in T7:* the lock is a filelock singleton and re-entrant within one process (its docstring says so), so RBE's own `writing()` can take it again inside without deadlock. | This shuts out a concurrent `rbe` CLI run during both the backup and the write. |
+| D-18 | **Every apply also takes rekordbox-edit's lock**, `rekordbox_edit.locking.database_lock(db_dir, "trackchat", 5 s)`, around the backup and the write. *Revised in T7:* the lock is a filelock singleton and re-entrant within one process (its docstring says so), so RBE's own `writing()` can take it again inside without deadlock. | This shuts out a concurrent `rbe` CLI run during both the backup and the write. |
 | D-19 | **Backups include affected `share/` files.** For `remove`, `relink` and `convert` plans, the backup also copies each affected track's ANLZ directory (`get_anlz_dir`) and artwork files (`ImagePath`) under `<backup>/share/…`, keeping their relative paths. | RBE `remove` deletes those files, and `relink`/`convert` rewrite the path tag inside ANLZ files. Restoring only `master.db` would bring back rows whose analysis files are gone. |
 | D-20 | **MCP SDK: `mcp==2.3.0`, `MCPServer` API.** Each tool returns a Pydantic model (structured output). Each anticipated error is raised as `ToolError` whose message starts with the stable code (`"PLAN_STALE: …"`). Each tool declares `ToolAnnotations`: `readOnlyHint=True` for R and P tools, and `destructiveHint=True` only on `apply_plan`. | Any exception other than `ToolError` reaches the model only as "Error executing tool", which would hide the error codes the skills depend on. The annotations let Claude Code's permission UI tell reads apart from the one writing tool. |
 | D-21 | **Ship a guard hook.** The plugin's `hooks/hooks.json` adds a `PreToolUse` hook on `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` that blocks changes to the plugin's data folder (config, backups, change log) and to `master.db*`/`masterPlaylists6.xml` in the Rekordbox folder (default locations plus `db_path`). It runs with `uv run --no-project python`, since `python3` is not reliably on PATH on Windows and uv is already required. | `writes_enabled` lives in a file that Claude's own file tools could otherwise change. The hook makes "only the user enables writes" (FR-03) hold in practice. It is a best-effort guard; Bash matching can't be complete. |
 | D-22 | **Treat `rekordboxAgent` as a warning, not a blocker.** `get_library_status` reports whether `rekordboxAgent` is running. `apply_plan` adds a warning to the plan but doesn't refuse. | pyrekordbox's process check doesn't match it (exact name match). Whether the agent writes to `master.db` while Rekordbox is closed is unknown (Q-14). |
-| D-24 | **Setup is a skill plus a check command, not an install hook** (T20). Plugins have no install step, and the `Setup` hook event only fires with `--init`. So: (a) the server's own `uv run --frozen --no-dev` command installs the dependencies on first start, without dev tools; (b) `/rekordbox:setup` lists what the user installs themselves (uv, Rekordbox, optional FFmpeg) and runs that same command with `claude-rekordbox doctor`, which reads the config, opens the library read-only and prints OK/WARN/FAIL lines; (c) a `SessionStart` hook (`hooks/check_uv.sh`, plain sh with no uv or Python) shows a `systemMessage` with install commands when uv is missing. The doctor never writes, and the skill never turns writes on (FR-03). | Without uv the MCP server just fails to start, with an error that doesn't say what to install. A unit test keeps the skill's command equal to the manifest's. |
-| D-23 | **The plugin is named `rekordbox`** (settles Q-11, maintainer's decision 2026-12-07). Commands read `/rekordbox:find` and so on. The Python package and the repo stay `claude-rekordbox` / `claude_rekordbox`. | The clearest name for users. "Rekordbox" is an AlphaTheta trademark, and the maintainer accepted that risk. The README and `plugin.json` description say the plugin is unaffiliated, and nothing uses AlphaTheta logos or branding. Revisit if AlphaTheta objects or a marketplace rejects the name. |
+| D-24 | **Setup is a skill plus a check command, not an install hook** (T20). Plugins have no install step, and the `Setup` hook event only fires with `--init`. So: (a) the server's own `uv run --frozen --no-dev` command installs the dependencies on first start, without dev tools; (b) `/trackchat:setup` lists what the user installs themselves (uv, Rekordbox, optional FFmpeg) and runs that same command with `trackchat doctor`, which reads the config, opens the library read-only and prints OK/WARN/FAIL lines; (c) a `SessionStart` hook (`hooks/check_uv.sh`, plain sh with no uv or Python) shows a `systemMessage` with install commands when uv is missing. The doctor never writes, and the skill never turns writes on (FR-03). | Without uv the MCP server just fails to start, with an error that doesn't say what to install. A unit test keeps the skill's command equal to the manifest's. |
+| D-23 | *Superseded by D-25.* **The plugin is named `rekordbox`** (settles Q-11, maintainer's decision 2026-12-07). Commands read `/trackchat:find` and so on. The Python package and the repo stay `trackchat` / `trackchat`. | The clearest name for users. "Rekordbox" is an AlphaTheta trademark, and the maintainer accepted that risk. The README and `plugin.json` description say the plugin is unaffiliated, and nothing uses AlphaTheta logos or branding. Revisit if AlphaTheta objects or a marketplace rejects the name. |
+| D-25 | **Everything is named `trackchat`** (maintainer's decision 2026-12-08, T21; supersedes D-23). The plugin, marketplace, MCP server, repo (`glyfnet/trackchat`), Python package (`trackchat`), command (`trackchat`, `trackchat doctor`), data folder (`<user data dir>/trackchat`) and env vars (`TRACKCHAT_*`) all use it. Commands read `/trackchat:find` and so on. "Rekordbox" appears only to say which app it works with, with "not affiliated" wording. No migration of the old data folder: the plugin had no users before the rename. | "rekordbox" is AlphaTheta's trademark, and Anthropic's directory rejects names that look like they come from a company they don't. |
 
 ## 3. Architecture
 
@@ -67,7 +68,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 │        │  MCP tool calls (stdio)     │
 └────────┼─────────────────────────────┘
          ▼
-┌──────────── claude_rekordbox (Python process) ───────────────────┐
+┌──────────── trackchat (Python process) ───────────────────┐
 │ server.py        MCP wiring only: registers tools, maps errors   │
 │ tools/           one module per tool group; validates I/O        │
 │   │                                                              │
@@ -81,7 +82,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 └────────┼─────────────────────────────────────────────────────────┘
          ▼
   master.db (SQLCipher) + masterPlaylists6.xml   ← Rekordbox's files
-  <user_data_dir>/claude-rekordbox/{config.toml, backups/, changes.jsonl}
+  <user_data_dir>/trackchat/{config.toml, backups/, changes.jsonl}
 ```
 
 Rules:
@@ -96,7 +97,7 @@ Rules:
 ## 4. Repository layout
 
 ```text
-.claude-plugin/plugin.json      # name "rekordbox" (D-23), mcpServers → stdio
+.claude-plugin/plugin.json      # name "trackchat" (D-25), mcpServers → stdio
 hooks/hooks.json                # SessionStart uv check (D-24), PreToolUse guard (D-21)
 hooks/guard.py                  # stdlib only; runs with `uv run --no-project python`
 hooks/check_uv.sh               # plain sh: warns when uv is missing (D-24)
@@ -104,7 +105,7 @@ skills/
   find/SKILL.md  edit/SKILL.md  playlist/SKILL.md
   prep-set/SKILL.md  clean-tags/SKILL.md  health-check/SKILL.md
   setup/SKILL.md
-src/claude_rekordbox/
+src/trackchat/
   __main__.py  server.py  config.py  errors.py  doctor.py
   models/      query.py track.py plan.py playlist.py smart.py status.py
   core/        filter.py keys.py ordering.py duplicates.py stats.py smart.py
@@ -129,14 +130,14 @@ pyproject.toml  uv.lock  .python-version (3.13)  Makefile  LICENSE (MIT)  README
 
 ```json
 {
-  "name": "rekordbox",
+  "name": "trackchat",
   "version": "0.1.0",
   "description": "DJ library prep for your local Rekordbox library",
   "license": "MIT",
   "mcpServers": {
-    "rekordbox": {
+    "trackchat": {
       "command": "uv",
-      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "--no-dev", "--quiet", "claude-rekordbox"],
+      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "--no-dev", "--quiet", "trackchat"],
       "env": {
         "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv"
       }
@@ -164,7 +165,7 @@ Notes (settles Q-12, see D-14):
   user hits Claude Code's MCP startup timeout.
 - `uv` itself is a prerequisite and isn't installed by the plugin. If it
   is missing, the MCP server fails to start; the `SessionStart` hook and
-  `/rekordbox:setup` say how to install it (D-24).
+  `/trackchat:setup` say how to install it (D-24).
 - `--no-dev` keeps pytest, ruff and mypy out of users' venvs (T20).
 - A `userConfig` option could pass `db_path` through
   `${user_config.db_path}`. That is deferred: config.toml (§5) stays the
@@ -187,8 +188,8 @@ approval.
 
 ## 5. Configuration
 
-`<user_data_dir>/claude-rekordbox/config.toml`. The environment variable
-`CLAUDE_REKORDBOX_DATA_DIR` moves the whole data folder (config, backups,
+`<user_data_dir>/trackchat/config.toml`. The environment variable
+`TRACKCHAT_DATA_DIR` moves the whole data folder (config, backups,
 change log); tests use it. Every key is optional:
 
 | Key | Default | Meaning |
@@ -693,13 +694,13 @@ skill being followed (requirements §1.7).
 
 | Skill | Command | Flow |
 | --- | --- | --- |
-| `find` (FR-60, FR-11) | `/rekordbox:find <request>` | Turn the request into a `TrackQuery` (with a mapping guide for phrases like "unplayed", "this year", "around 124", "in A minor", "mixes with X"), call `search_tracks`, show `query_echo` and the results, and offer to refine the search or make a playlist. |
-| `edit` (FR-61) | `/rekordbox:edit <request>` | Resolve the tracks, call `plan_track_edit` or `plan_my_tags`, show the changes table and warnings, ask "Apply?", then call `apply_plan` and report the backup ID. |
-| `playlist` (FR-62) | `/rekordbox:playlist <request>` | Use `list_playlists` to resolve paths, then plan the action, show it, and apply after confirmation. |
-| `prep-set` (FR-63) | `/rekordbox:prep-set <brief>` | Ask about length, BPM range, style, and where to save. Search, choose tracks to fill the length (summing `length_s`), run `order_tracks`, show transitions and clashes, then plan a playlist `create` and apply after confirmation. |
-| `clean-tags` (FR-64) | `/rekordbox:clean-tags [scope]` | Find common patterns (`(Original Mix)`, double spaces, trailing spaces, ALL CAPS, `feat.` variants, missing genre). Propose one `plan_track_edit` per pattern and apply each after confirmation. |
-| `health-check` (FR-65) | `/rekordbox:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
-| `setup` (NFR-09, FR-01, FR-03) | `/rekordbox:setup` | List the prerequisites the user installs (uv, Rekordbox, optional FFmpeg), check `uv --version`, run the manifest's command with `doctor` (which installs the dependencies), explain each report line, and say how to turn writes on without doing it (D-24). |
+| `find` (FR-60, FR-11) | `/trackchat:find <request>` | Turn the request into a `TrackQuery` (with a mapping guide for phrases like "unplayed", "this year", "around 124", "in A minor", "mixes with X"), call `search_tracks`, show `query_echo` and the results, and offer to refine the search or make a playlist. |
+| `edit` (FR-61) | `/trackchat:edit <request>` | Resolve the tracks, call `plan_track_edit` or `plan_my_tags`, show the changes table and warnings, ask "Apply?", then call `apply_plan` and report the backup ID. |
+| `playlist` (FR-62) | `/trackchat:playlist <request>` | Use `list_playlists` to resolve paths, then plan the action, show it, and apply after confirmation. |
+| `prep-set` (FR-63) | `/trackchat:prep-set <brief>` | Ask about length, BPM range, style, and where to save. Search, choose tracks to fill the length (summing `length_s`), run `order_tracks`, show transitions and clashes, then plan a playlist `create` and apply after confirmation. |
+| `clean-tags` (FR-64) | `/trackchat:clean-tags [scope]` | Find common patterns (`(Original Mix)`, double spaces, trailing spaces, ALL CAPS, `feat.` variants, missing genre). Propose one `plan_track_edit` per pattern and apply each after confirmation. |
+| `health-check` (FR-65) | `/trackchat:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
+| `setup` (NFR-09, FR-01, FR-03) | `/trackchat:setup` | List the prerequisites the user installs (uv, Rekordbox, optional FFmpeg), check `uv --version`, run the manifest's command with `doctor` (which installs the dependencies), explain each report line, and say how to turn writes on without doing it (D-24). |
 
 The shared skill text says: always show the plan before applying; never
 pass `confirm_count` without the user stating the number or clearly
@@ -847,7 +848,8 @@ Every task ends with `make check` passing.
 | T17 | *Done 2026-12-08.* `clean-tags` skill | FR-64 |
 | T18 | *Done 2026-12-08.* `plan_convert` (applying is tested only where FFmpeg is installed) | FR-45 |
 | T19 | *Done 2026-12-08.* Tool reference generation in CI (`scripts/gen_tool_reference.py --check` in CI and `make check`), install docs, release packaging (Q-06: the repo is its own marketplace), plugin icon (`scripts/make_icon.py`), CI actions off Node 20 | NFR-07, 09 |
-| T20 | *Done 2026-12-08.* Guided setup: `/rekordbox:setup` skill, `claude-rekordbox doctor`, `SessionStart` uv check, `--no-dev` in the manifest | NFR-09, D-24 |
+| T20 | *Done 2026-12-08.* Guided setup: `/trackchat:setup` skill, `trackchat doctor`, `SessionStart` uv check, `--no-dev` in the manifest | NFR-09, D-24 |
+| T21 | *Done 2026-12-08.* Rename everything to `trackchat` (D-25) | D-25 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -856,7 +858,7 @@ playlists** (T7–T11). **M3, full v1** (T12–T19).
 
 | ID | Question | Settled in |
 | --- | --- | --- |
-| Q-06 | Distribution: a plugin marketplace repo, or a GitHub install? *T19: the repo is its own marketplace (`.claude-plugin/marketplace.json`, plugin at `./`), so `/plugin install rekordbox --marketplace glyfnet/claude-rekordbox` installs from GitHub. A separate marketplace repo can list it later without changes here.* | T19 |
+| Q-06 | Distribution: a plugin marketplace repo, or a GitHub install? *T19: the repo is its own marketplace (`.claude-plugin/marketplace.json`, plugin at `./`), so `/plugin install trackchat --marketplace glyfnet/trackchat` installs from GitHub. A separate marketplace repo can list it later without changes here.* | T19 |
 | Q-14 | Does `rekordboxAgent` write to `master.db` while the Rekordbox app is closed (cloud sync)? If it does, `apply_plan` must refuse while it runs, not just warn (D-22). | T7, by watching `local_usn` and file mtimes with only the agent running |
 | Q-15 | SmartList XML: `month` is confirmed for `IN_LAST`. Which other units exist (`day`? `week`? `year`?)? *T13 accepts `day` and `month` (what pyrekordbox evaluates), warning on `day`.* | Make a "last 7 days" smart list in Rekordbox and re-copy (needs the maintainer) |
 

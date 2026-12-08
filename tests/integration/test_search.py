@@ -18,14 +18,14 @@ import pytest
 from mcp import Client
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 
-from claude_rekordbox.core.keys import parse_key
-from claude_rekordbox.core.smart import months_ago
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library import processes
-from claude_rekordbox.models.query import TrackQuery
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server
-from claude_rekordbox.tools.search import get_track, search_tracks
+from trackchat.core.keys import parse_key
+from trackchat.core.smart import months_ago
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library import processes
+from trackchat.models.query import TrackQuery
+from trackchat.runtime import Runtime
+from trackchat.server import build_server
+from trackchat.tools.search import get_track, search_tracks
 
 
 @pytest.fixture(autouse=True)

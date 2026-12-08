@@ -6,15 +6,15 @@ import random
 
 import pytest
 
-from claude_rekordbox.core.keys import parse_key
-from claude_rekordbox.core.ordering import (
+from trackchat.core.keys import parse_key
+from trackchat.core.ordering import (
     bpm_change_pct,
     bpm_compatible,
     order,
     transition,
     transitions,
 )
-from claude_rekordbox.core.track import IndexedTrack
+from trackchat.core.track import IndexedTrack
 
 
 def t(tid: str, bpm: float | None, key: str | None = None) -> IndexedTrack:

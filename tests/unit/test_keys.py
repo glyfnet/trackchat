@@ -2,7 +2,7 @@
 
 import pytest
 
-from claude_rekordbox.core.keys import (
+from trackchat.core.keys import (
     Key,
     all_keys,
     compatible,

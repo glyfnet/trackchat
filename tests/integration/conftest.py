@@ -55,7 +55,7 @@ def rekordbox_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import rekordbox_edit.api._utils as rbe_utils
     import rekordbox_edit.locking as rbe_locking
 
-    from claude_rekordbox.library import processes
+    from trackchat.library import processes
 
     monkeypatch.setattr(prb_db, "get_rekordbox_pid", lambda *a, **k: 0)
     monkeypatch.setattr(rbe_utils, "get_rekordbox_pid", lambda *a, **k: 0)

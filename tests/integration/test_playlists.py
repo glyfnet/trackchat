@@ -11,11 +11,11 @@ from typing import Any
 import pytest
 from mcp import Client
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library import processes
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server
-from claude_rekordbox.tools.playlists import get_playlist_tracks, list_my_tags, list_playlists
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library import processes
+from trackchat.runtime import Runtime
+from trackchat.server import build_server
+from trackchat.tools.playlists import get_playlist_tracks, list_my_tags, list_playlists
 
 
 @pytest.fixture(autouse=True)

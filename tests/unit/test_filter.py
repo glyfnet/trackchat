@@ -4,12 +4,12 @@ from datetime import date
 
 import pytest
 
-from claude_rekordbox.core.filter import Resolved, search, sort_tracks
-from claude_rekordbox.core.keys import parse_key
-from claude_rekordbox.core.playlists import descendants, resolve_playlist
-from claude_rekordbox.core.track import IndexedTrack, PlaylistInfo, normalise, playlist_paths
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.models.query import SortSpec, TrackQuery
+from trackchat.core.filter import Resolved, search, sort_tracks
+from trackchat.core.keys import parse_key
+from trackchat.core.playlists import descendants, resolve_playlist
+from trackchat.core.track import IndexedTrack, PlaylistInfo, normalise, playlist_paths
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.models.query import SortSpec, TrackQuery
 
 
 def track(tid: str, **kw: object) -> IndexedTrack:

@@ -16,11 +16,11 @@ import rekordbox_edit.api._convert as rbe_convert
 import rekordbox_edit.utils as rbe_utils
 from rekordbox_edit.errors import ConvertAborted
 
-from claude_rekordbox.errors import ErrorCode, PluginError
-from claude_rekordbox.library.writes import map_upstream
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import safety
-from claude_rekordbox.tools.collection import plan_convert, plan_import
+from trackchat.errors import ErrorCode, PluginError
+from trackchat.library.writes import map_upstream
+from trackchat.runtime import Runtime
+from trackchat.tools import safety
+from trackchat.tools.collection import plan_convert, plan_import
 
 
 @pytest.fixture

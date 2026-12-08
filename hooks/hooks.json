@@ -1,5 +1,5 @@
 {
-  "description": "Warns at session start when uv is missing (NFR-09), and stops Claude's file tools from editing the rekordbox plugin's config and backups or Rekordbox's database files (D-21, FR-57).",
+  "description": "Warns at session start when uv is missing (NFR-09), and stops Claude's file tools from editing the trackchat plugin's config and backups or Rekordbox's database files (D-21, FR-57).",
   "hooks": {
     "SessionStart": [
       {

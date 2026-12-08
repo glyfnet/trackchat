@@ -482,7 +482,7 @@ def self_check(target: Path, counts: dict[str, int]) -> dict[str, int | None]:
             n_content = db.get_content().count()
             n_playlists = db.get_playlist().count()
             sys.path.insert(0, str(ROOT / "src"))
-            from claude_rekordbox.library.index import build_index
+            from trackchat.library.index import build_index
 
             n_indexed = len(build_index(db.session).tracks)
             smart: dict[str, int | None] = {}

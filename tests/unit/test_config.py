@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_rekordbox.config import DATA_DIR_ENV, Config, default_data_dir, load_config
+from trackchat.config import DATA_DIR_ENV, Config, default_data_dir, load_config
 
 
 def write(tmp_path: Path, text: str) -> None:
@@ -51,4 +51,4 @@ def test_data_dir_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv(DATA_DIR_ENV, str(tmp_path))
     assert default_data_dir() == tmp_path
     monkeypatch.delenv(DATA_DIR_ENV)
-    assert default_data_dir().name == "claude-rekordbox"
+    assert default_data_dir().name == "trackchat"

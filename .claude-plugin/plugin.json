@@ -1,5 +1,5 @@
 {
-  "name": "rekordbox",
+  "name": "trackchat",
   "version": "0.1.0",
   "description": "DJ library prep for your local Rekordbox library: search, tag fixes, playlists and smart playlists, set prep, and health checks, with previews and backups before every write. Not affiliated with AlphaTheta or Pioneer DJ.",
   "author": {
@@ -7,7 +7,7 @@
   },
   "license": "MIT",
   "mcpServers": {
-    "rekordbox": {
+    "trackchat": {
       "command": "uv",
       "args": [
         "run",
@@ -16,12 +16,12 @@
         "--frozen",
         "--no-dev",
         "--quiet",
-        "claude-rekordbox"
+        "trackchat"
       ],
       "env": {
         "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv"
       }
     }
   },
-  "repository": "https://github.com/glyfnet/claude-rekordbox"
+  "repository": "https://github.com/glyfnet/trackchat"
 }

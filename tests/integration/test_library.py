@@ -12,11 +12,11 @@ import pytest
 from mcp import Client
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 
-from claude_rekordbox.library import processes
-from claude_rekordbox.library.session import Library
-from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.server import build_server
-from claude_rekordbox.tools.status import library_status
+from trackchat.library import processes
+from trackchat.library.session import Library
+from trackchat.runtime import Runtime
+from trackchat.server import build_server
+from trackchat.tools.status import library_status
 
 
 @pytest.fixture(autouse=True)
@@ -141,7 +141,7 @@ def test_schema_problems_are_named(rt: Runtime, library_dir: Path, sql: str, iss
 
 def test_doctor_reports_the_fixture(rt: Runtime) -> None:
     """NFR-09: the setup check opens the library read-only and reports counts."""
-    from claude_rekordbox import doctor
+    from trackchat import doctor
 
     checks = doctor.run_checks(rt, which=lambda _: None)
     library = [c for c in checks if c.name == "library"]

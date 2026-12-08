@@ -1,14 +1,14 @@
 {
-  "name": "claude-rekordbox",
+  "name": "trackchat",
   "owner": {
     "name": "Eric Greene"
   },
   "metadata": {
-    "description": "The rekordbox plugin: DJ library prep for a local Rekordbox 6/7 library. Not affiliated with AlphaTheta or Pioneer DJ."
+    "description": "TrackChat: DJ library prep for a local Rekordbox 6/7 library. Not affiliated with AlphaTheta or Pioneer DJ."
   },
   "plugins": [
     {
-      "name": "rekordbox",
+      "name": "trackchat",
       "source": "./",
       "description": "Search, tag fixes, playlists, set prep and library health checks for your local Rekordbox library, with previews and backups before every write. Not affiliated with AlphaTheta or Pioneer DJ."
     }

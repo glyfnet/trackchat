@@ -14,7 +14,7 @@ from rekordbox_edit.api import edit
 from rekordbox_edit.models import EditRequest
 from sqlalchemy import text
 
-from claude_rekordbox.library.writes import write_handle
+from trackchat.library.writes import write_handle
 
 
 @pytest.fixture

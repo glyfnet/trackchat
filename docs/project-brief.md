@@ -1,4 +1,4 @@
-# Project brief: claude-rekordbox
+# Project brief: trackchat
 
 ## Problem
 
@@ -32,8 +32,8 @@ writes while Rekordbox is open.
     built on rekordbox-edit and pyrekordbox (decision D-01) and run over stdio on the user's machine. It exposes small, typed tools
     such as `search_tracks`, `edit_tracks`, `create_playlist` and
     `add_to_playlist`.
-  - **skills** for whole workflows, such as `/rekordbox:prep-set`,
-    `/rekordbox:clean-tags` and `/rekordbox:find`.
+  - **skills** for whole workflows, such as `/trackchat:prep-set`,
+    `/trackchat:clean-tags` and `/trackchat:find`.
 - **Natural-language search:** Claude turns the request into a structured
   query (BPM range, key, genre, rating, colour, My Tag, date added, play
   count, playlist and text). The server runs that query against the
