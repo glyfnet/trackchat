@@ -137,3 +137,14 @@ def test_schema_problems_are_named(rt: Runtime, library_dir: Path, sql: str, iss
     status = library_status(rt)
     assert status.mode == "read_only_unknown_schema"
     assert any(issue in i for i in status.schema_issues)
+
+
+def test_doctor_reports_the_fixture(rt: Runtime) -> None:
+    """NFR-09: the setup check opens the library read-only and reports counts."""
+    from claude_rekordbox import doctor
+
+    checks = doctor.run_checks(rt, which=lambda _: None)
+    library = [c for c in checks if c.name == "library"]
+    assert [c.level for c in library] == ["OK"]
+    assert " tracks, " in library[0].detail
+    assert not any(c.level == "FAIL" for c in checks)

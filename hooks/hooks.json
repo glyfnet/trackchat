@@ -1,6 +1,18 @@
 {
-  "description": "Stops Claude's file tools from editing the rekordbox plugin's config and backups or Rekordbox's database files (D-21, FR-57).",
+  "description": "Warns at session start when uv is missing (NFR-09), and stops Claude's file tools from editing the rekordbox plugin's config and backups or Rekordbox's database files (D-21, FR-57).",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/check_uv.sh\"",
+            "shell": "bash",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",

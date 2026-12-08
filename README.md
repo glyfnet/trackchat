@@ -8,12 +8,22 @@ first and backed up before it is written.
 
 ## Install
 
-1. Install [uv](https://docs.astral.sh/uv/) (`brew install uv` on macOS, or
-   the Windows installer). It's the only prerequisite: uv fetches Python 3.13
-   and every Python dependency itself.
-2. Optional: install [FFmpeg](https://ffmpeg.org/) if you want to convert
-   audio formats, or relink tracks to re-encoded files.
-3. In Claude Code:
+### Before you install
+
+| | macOS | Windows |
+| --- | --- | --- |
+| **[uv](https://docs.astral.sh/uv/)** (required) | `brew install uv`, or `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `winget install --id=astral-sh.uv -e` |
+| **Rekordbox 6 or 7** (required) | open it once so it creates its library | same |
+| **[FFmpeg](https://ffmpeg.org/)** (optional) | `brew install ffmpeg` | `winget install --id=Gyan.FFmpeg -e` |
+
+uv is the only tool the plugin needs: it fetches Python 3.13 and every
+Python dependency itself. FFmpeg is needed only to convert audio formats or
+relink tracks to re-encoded files. Restart Claude Code after installing uv
+so it is on your PATH.
+
+### Install the plugin
+
+1. In Claude Code:
 
    ```text
    /plugin install rekordbox --marketplace glyfnet/claude-rekordbox
@@ -23,8 +33,22 @@ first and backed up before it is written.
    `/plugin marketplace add glyfnet/claude-rekordbox`, then
    `/plugin install rekordbox@claude-rekordbox`.
 
-The first start takes several seconds while uv downloads the dependencies
-into Claude Code's plugin data folder. Later starts take under a second.
+2. Run `/rekordbox:setup`. It checks that uv is installed, downloads the
+   Python dependencies into Claude Code's plugin data folder (this takes up
+   to a minute the first time, then starts take under a second), finds your
+   Rekordbox library and prints a report like this:
+
+   ```text
+   [OK  ] python    Python 3.13.1, plugin 0.1.0
+   [OK  ] library   /Users/you/Library/Pioneer/rekordbox/master.db: 2140 tracks, 87 playlists
+   [INFO] config    Writes are off. To allow changes, set writes_enabled = true in ...
+   [WARN] ffmpeg    ffmpeg and ffprobe not on PATH. Optional: ...
+   ```
+
+   If it shows a `FAIL` line, it explains how to fix it. If the plugin's
+   tools were missing before, run `/reload-plugins` afterwards.
+
+If uv is missing, the plugin says so when a session starts.
 
 ### Turning on writes
 
@@ -42,6 +66,7 @@ Claude for the library status, which shows the config file's path, and set
 | `/rekordbox:prep-set` | "a 90 minute warm-up from 118 to 124 BPM, saved in Gigs" |
 | `/rekordbox:clean-tags` | "tidy the tags in my Techno playlist" |
 | `/rekordbox:health-check` | "what's wrong with my library?" |
+| `/rekordbox:setup` | "set up the rekordbox plugin", "why aren't the rekordbox tools working?" |
 
 You don't need the slash commands: Claude picks the right skill from what
 you ask. The full list of tools is in
@@ -83,6 +108,7 @@ make fixture # sample ~50 tracks from your local library into tests/fixtures/
 make check   # lint, format check, mypy --strict, tests, tracked-database check,
              # and that docs/tool-reference.md is current
 make docs    # regenerate docs/tool-reference.md after changing a tool
+uv run claude-rekordbox doctor  # the setup check, against your config
 ```
 
 `make fixture` copies your library to a temp folder and samples it there;
