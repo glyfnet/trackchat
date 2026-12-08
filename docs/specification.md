@@ -453,8 +453,8 @@ depth-limited too.
 | `get_playlist_tracks` | R | FR-14 | `{playlist, offset, limit}` → ordered `TrackPage` | PRB `get_playlist_contents` / `get_playlist_songs` (ordered by `TrackNo`) |
 | `list_my_tags` | R | FR-23 | – → tree of My Tag categories and tags, with counts | PRB `get_my_tag` |
 | `find_compatible_tracks` | R | FR-15 | `{track_id, bpm_tolerance_pct?, include_half_double?, extra: TrackQuery?}` → `{seed, bpm_range, keys, total, offset, tracks: [TrackSummary + key_relation, bpm_change_pct], warnings}`. Closest first (same key, then smallest BPM change) unless `extra.sort` is set. `extra` may not set BPM or key filters. A seed without a key matches on BPM only, with a warning; one without a BPM is `INVALID_INPUT` | `core/keys.py`, `core/ordering.py` + filter |
-| `get_library_stats` | R | FR-16 | `{scope: TrackQuery?}` → counts by genre, key, BPM bucket (5 BPM), format, rating; never played; added in the last 30 days | `core/stats.py` |
-| `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, offset, limit}` → grouped findings | `core/duplicates.py`, filesystem `stat` |
+| `get_library_stats` | R | FR-16 | `{scope: TrackQuery?}` → counts by genre (top 30, the rest as `(other)`), key, BPM bucket (5 BPM), format, rating; total length; never played; added in the last 30 days | `core/stats.py` |
+| `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, strict_duplicates?, offset, limit}` → `{checked_tracks, totals, missing_files, duplicates: [{key, reason: same_file\|same_name, copies}], untagged: [{track, missing}], untagged_by_reason}`. `offset`/`limit` page each list separately | `core/duplicates.py`, filesystem `stat` |
 | `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}`, at most 200 tracks → `{mode, ordered: [TrackSummary], transitions: [{from_id, to_id, key_relation, bpm_change_pct, clash}], clash_count, total_length_s}` | `core/ordering.py` |
 
 ### 8.2 Plans
@@ -592,7 +592,9 @@ and refuses folders and repeated sources; the sources are not changed.
 - **Duplicate key:** normalised `artist + title`. Normalising casefolds,
   strips accents, removes `(Original Mix)`/`(Extended Mix)` only when
   `strict=false`, and collapses whitespace. Tracks with the same resolved
-  path are also grouped. Each group lists format, bitrate, play count and
+  path are also grouped (case-folded for Windows-style paths); a set that
+  shares a file is reported once, as `same_file`. A key the parser can't
+  read (survey: `3a`) still counts as a key, not as untagged. Each group lists format, bitrate, play count and
   playlist count, so the user can choose which copy to keep.
 - **Untagged:** no artist, no genre, `BPM` of 0 or NULL, `KeyID` of
   `'0'` or NULL, or `Analysed == 0`. Each finding says which of these
@@ -834,7 +836,7 @@ Every task ends with `make check` passing.
 | T11 | *Done 2026-12-08.* `prep-set` skill | FR-63 |
 | T12 | *Done 2026-12-08.* `plan_track_edit` for PRB fields (Colour, Remixer, OriginalArtist, Key) | FR-22, 24 |
 | T13 | *Done 2026-12-08.* Smart playlists, duplicate, merge, and the `IN_LAST` workaround | FR-33, 35 |
-| T14 | `check_library`, `get_library_stats` + the `health-check` skill | FR-16, 40–42, 65 |
+| T14 | *Done 2026-12-08.* `check_library`, `get_library_stats` + the `health-check` skill | FR-16, 40–42, 65 |
 | T15 | `plan_my_tags` (after Q-03) | FR-23 |
 | T16 | `plan_relink`, `plan_remove_tracks`, `plan_import`, plus `share/` file backup and restore (D-19) | FR-25, 43, 44, D-19 |
 | T17 | `clean-tags` skill | FR-64 |

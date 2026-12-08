@@ -15,13 +15,14 @@ from pydantic import BaseModel
 
 from claude_rekordbox import __version__
 from claude_rekordbox.errors import ErrorCode, PluginError
+from claude_rekordbox.models.health import LibraryCheck, LibraryStats
 from claude_rekordbox.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from claude_rekordbox.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from claude_rekordbox.models.query import TrackQuery
 from claude_rekordbox.models.status import LibraryStatus
 from claude_rekordbox.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import edit, playlist_change, playlists, safety, search, sets
+from claude_rekordbox.tools import edit, health, playlist_change, playlists, safety, search, sets
 from claude_rekordbox.tools.status import library_status
 
 log = logging.getLogger("claude_rekordbox")
@@ -138,6 +139,32 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     async def list_my_tags() -> MyTagTree:
         """My Tag sections and their tags, with how many tracks carry each tag."""
         return await rt.run(playlists.list_my_tags, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_library_stats(scope: TrackQuery | None = None) -> LibraryStats:
+        """Counts by genre (top 30), key, 5-BPM bucket, format and rating, plus total
+        length, never-played tracks and tracks added in the last 30 days. scope narrows
+        it with any search_tracks filters (limit and offset are ignored)."""
+        return await rt.run(health.get_library_stats, rt, scope)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def check_library(
+        checks: list[Literal["missing_files", "duplicates", "untagged"]] | None = None,
+        scope: TrackQuery | None = None,
+        strict_duplicates: bool = False,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> LibraryCheck:
+        """Find problems: missing_files (the audio file isn't on disk), duplicates (same
+        file, or same artist and title; "(Original Mix)" and "(Extended Mix)" are ignored
+        unless strict_duplicates) and untagged (no artist, genre, BPM or key, or not
+        analysed). Default: all three. totals gives the full counts; offset and limit
+        page each list separately. scope narrows it with search_tracks filters."""
+        return await rt.run(
+            health.check_library, rt, checks, scope, strict_duplicates, offset, limit
+        )
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
