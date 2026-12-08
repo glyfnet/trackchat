@@ -839,7 +839,7 @@ Every task ends with `make check` passing.
 | T14 | *Done 2026-12-08.* `check_library`, `get_library_stats` + the `health-check` skill | FR-16, 40–42, 65 |
 | T15 | *Done 2026-12-08.* `plan_my_tags` (after Q-03) | FR-23 |
 | T16 | *Done 2026-12-08.* `plan_relink`, `plan_remove_tracks`, `plan_import`, plus `share/` file backup and restore (D-19) | FR-25, 43, 44, D-19 |
-| T17 | `clean-tags` skill | FR-64 |
+| T17 | *Done 2026-12-08.* `clean-tags` skill | FR-64 |
 | T18 | `plan_convert` | FR-45 |
 | T19 | Tool reference generation in CI, install docs, release packaging (Q-06) | NFR-07, 09 |
 
