@@ -85,6 +85,7 @@ spec and every later task refer to. Priority: **M** = must have for v1,
 | FR-64 | S | `clean-tags` | Guided tag cleanup (common junk patterns, casing, missing genres) |
 | FR-65 | S | `health-check` | Missing files, duplicates, untagged tracks (FR-40–42) |
 | FR-66 | S | `gig-ready` | Check a set before exporting it to USB (FR-80) |
+| FR-67 | S | `tracklist` | Match a pasted tracklist; shopping list and playlist (FR-82) |
 
 Skills only explain workflows. Every rule (thresholds, confirmations,
 validation) is enforced by the server.

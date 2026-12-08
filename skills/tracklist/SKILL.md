@@ -1,0 +1,33 @@
+---
+name: tracklist
+description: Check a pasted tracklist (from a mix, a chart, a festival set or a friend) against the user's Rekordbox library, such as "which of these do I have?" or "make a playlist from this tracklist". Says which tracks the user owns, which are close matches to confirm, and which are missing, as a shopping list.
+argument-hint: <paste the tracklist>
+---
+
+# Match a tracklist (FR-67, FR-82)
+
+Match the lines the user pasted, show what they own and what they're
+missing, and offer a playlist of the owned tracks. Matching is offline:
+nothing is looked up on the internet.
+
+Tools: `get_library_status`, `match_tracklist`, `list_playlists`, `plan_playlist_change`, `apply_plan`
+
+## Steps
+
+1. If this is the first library call in the conversation, call
+   `get_library_status`. If `mode` is `no_library`, pass on the `hints`
+   and stop.
+2. Pass the tracklist to `match_tracklist` as it was pasted, one track per
+   line (up to 500). Don't clean it up first: the server strips numbers,
+   times and `[Label]` itself.
+3. Lead with the counts: owned, to confirm (`maybe`) and missing.
+4. For `maybe` lines, show the line next to the best match (artist -
+   title) and ask the user which are right. Never count a `maybe` as owned
+   without their say.
+5. Show the missing lines as a plain list the user can copy: the shopping
+   list.
+6. Offer a playlist: the `owned_track_ids` plus any `maybe` matches the
+   user confirmed, in tracklist order. Plan
+   `{"action": "create", "name": ..., "parent_path": ..., "track_ids": [...]}`
+   with `plan_playlist_change`, show it, and call `apply_plan` only after
+   the user agrees.

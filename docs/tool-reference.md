@@ -23,6 +23,7 @@ that token after the user agrees (spec §10).
 | [`list_history`](#list_history) | read-only |
 | [`list_my_tags`](#list_my_tags) | read-only |
 | [`list_playlists`](#list_playlists) | read-only |
+| [`match_tracklist`](#match_tracklist) | read-only |
 | [`order_tracks`](#order_tracks) | read-only |
 | [`plan_convert`](#plan_convert) | read-only |
 | [`plan_import`](#plan_import) | read-only |
@@ -4147,6 +4148,285 @@ Output:
     "playlists"
   ],
   "title": "PlaylistList",
+  "type": "object"
+}
+```
+
+</details>
+
+## match_tracklist
+
+Match a pasted tracklist (one track per line, up to 500; "Artist - Title", with or without numbers, times or [Label]) against the library, offline. Each line is owned (score 0.85 or more), maybe (0.6 or more: confirm with the user) or missing. owned_track_ids is ready for a playlist create; missing_lines is the shopping list. lines pages the details with offset and limit.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `tracklist` | string | yes | |
+| `offset` | integer |  | `0` |
+| `limit` | integer or null |  | `null` |
+
+Returns `TracklistMatch`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "limit": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Limit"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "tracklist": {
+      "title": "Tracklist",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tracklist"
+  ],
+  "title": "match_tracklistArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "TrackMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "track": {
+          "$ref": "#/$defs/TrackSummary"
+        }
+      },
+      "required": [
+        "track",
+        "score"
+      ],
+      "title": "TrackMatch",
+      "type": "object"
+    },
+    "TrackSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Added"
+        },
+        "artist": {
+          "title": "Artist",
+          "type": "string"
+        },
+        "bpm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bpm"
+        },
+        "colour": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Colour"
+        },
+        "genre": {
+          "title": "Genre",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key"
+        },
+        "key_classic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key Classic"
+        },
+        "length_s": {
+          "title": "Length S",
+          "type": "integer"
+        },
+        "play_count": {
+          "title": "Play Count",
+          "type": "integer"
+        },
+        "rating": {
+          "title": "Rating",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "artist",
+        "title",
+        "bpm",
+        "key",
+        "key_classic",
+        "genre",
+        "rating",
+        "colour",
+        "length_s",
+        "added",
+        "play_count"
+      ],
+      "title": "TrackSummary",
+      "type": "object"
+    },
+    "TracklistLine": {
+      "additionalProperties": false,
+      "properties": {
+        "artist": {
+          "title": "Artist",
+          "type": "string"
+        },
+        "input": {
+          "title": "Input",
+          "type": "string"
+        },
+        "line_no": {
+          "title": "Line No",
+          "type": "integer"
+        },
+        "matches": {
+          "items": {
+            "$ref": "#/$defs/TrackMatch"
+          },
+          "title": "Matches",
+          "type": "array"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "line_no",
+        "input",
+        "artist",
+        "title",
+        "status",
+        "matches"
+      ],
+      "title": "TracklistLine",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "counts": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Counts",
+      "type": "object"
+    },
+    "limit": {
+      "title": "Limit",
+      "type": "integer"
+    },
+    "lines": {
+      "items": {
+        "$ref": "#/$defs/TracklistLine"
+      },
+      "title": "Lines",
+      "type": "array"
+    },
+    "missing_lines": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Missing Lines",
+      "type": "array"
+    },
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "owned_track_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Owned Track Ids",
+      "type": "array"
+    },
+    "total_lines": {
+      "title": "Total Lines",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "total_lines",
+    "counts",
+    "owned_track_ids",
+    "missing_lines",
+    "lines",
+    "offset",
+    "limit"
+  ],
+  "title": "TracklistMatch",
   "type": "object"
 }
 ```
