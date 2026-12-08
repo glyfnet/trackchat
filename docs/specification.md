@@ -278,9 +278,13 @@ the survey's "Database values" table:
 | `format` | `FileType` | `{0,1: mp3, 3: mp4, 4: m4a, 5: flac, 11: wav, 12: aiff}`. Anything else becomes `unknown` |
 | `analysed` | `Analysed` | `bool(Analysed)` |
 
-The track index **excludes** rows whose `rb_local_deleted` is non-zero (a
-defensive check; Rekordbox hard-deletes) and tracks that come from
+The track index **excludes** rows whose `rb_local_deleted` is non-zero
+and tracks that come from
 streaming services (`ServiceID != 0`; out of scope per the brief).
+The tombstone filter is essential, not defensive: half the maintainer's
+track rows are tombstones that pyrekordbox and RBE both return (survey,
+"Soft-deleted rows"). The same filter applies to playlists, My Tags and
+every count in `get_library_status`.
 
 ### 6.4 Rules for PRB writes (`writes_prb.py`)
 
@@ -496,7 +500,10 @@ More rules:
 `add_condition(prop, operator, value_left, value_right, unit)` for each
 condition, then `create_smart_playlist(name, smart_list, parent)`. The plan
 for `create_smart` also runs `SmartList.filter_clause()` against the read
-handle, so the preview shows how many tracks match now.
+handle, so the preview shows how many tracks match now. pyrekordbox's
+`filter_clause` raises `AttributeError` on `IN_LAST`/`NOT_IN_LAST`
+(survey), so for those the count is computed by `core/smart.py` over the
+index instead.
 
 ### 8.4 Apply and history
 
@@ -665,17 +672,11 @@ explain how to fix it and stop.
 `make setup` runs `uv sync` and then `make fixture`. If no library is
 found, it prints a notice and still succeeds.
 
-**Interim fixture (2026-12-07, until T2):** `tests/fixtures/master.db` is
-an unencrypted `copy_unlocked` of the maintainer's *whole* library (5,520
-tracks), next to a copy of `masterPlaylists6.xml`. It includes the two
-smart playlists and 4 My-Tagged tracks that the maintainer made in
-Rekordbox for testing. `make_fixture.py` must always sample these.
-`tests/fixtures/source/` is never opened in place (survey, "Opening a copy
-changes it"). The encrypted source
-copy is in `tests/fixtures/source/`. All of it is git-ignored. T2
-replaces this with the sampled fixture and adds `manifest.json`. Until
-then, integration tests may run against the full copy, but must not
-assert exact counts.
+`make fixture FIXTURE_ARGS="--source DIR"` reads another copy of a
+library instead of the live one. The maintainer keeps one in
+`tests/fixtures/source/` (git-ignored, never opened in place). Built in T2
+(2026-12-07): 63 live tracks plus 2 tombstones from that copy, in about
+10 s.
 
 1. **Copy the source files** (`master.db`, `-wal`, `-shm`,
    `masterPlaylists6.xml`) to a temporary folder, and open that copy with
@@ -685,14 +686,22 @@ assert exact counts.
    the copy (RBE research). If Rekordbox is running, the copy may catch a
    write halfway through, so the script retries once and then warns, and
    still works (FR-71).
-2. **Choose tracks**, seeded (default seed `1`, N=`50`). First pick for
-   coverage: at least one track per `FileType` present, per rating 0–5
-   present, and per key (up to 24). Then at least 5 tracks in playlists,
-   3 with My Tags, 3 with cues, and one duplicate pair if the library has
-   one. Fill the rest at random.
-3. **Create the target** `tests/fixtures/master.db` as plain SQLite with
-   the reflected schema of every table, using the same approach as
-   pyrekordbox's `copy_unlocked`.
+2. **Decrypt** the copy with pyrekordbox's `copy_unlocked` into a temp
+   plain SQLite file.
+3. **Choose tracks**, seeded (default seed `1`, N=`50` live tracks). First
+   pick for coverage: at least one track per `FileType` present, per
+   rating present, and per key row in use. Then **every** My-Tagged track
+   (at least 3), 5 tracks in playlists, 3 with cues, 2 with history, one
+   with BPM 0, one with no key, one duplicate pair if the library has one,
+   and one track matching **each smart playlist** pyrekordbox can evaluate
+   (so the user's test lists, such as a bpm or myTag list, always have
+   members). Also 2 tombstoned rows (`rb_local_deleted = 1`) so tests can
+   check they are hidden. Fill the rest at random. Coverage may push the
+   total above N. The manifest records why each track was chosen
+   (`roles`).
+   Then **create the target** `tests/fixtures/master.db` from the plain
+   copy's own `CREATE TABLE`/`CREATE INDEX` statements and copy rows with
+   `INSERT … SELECT` over an attached database.
 4. **Copy rows:**
    - **In full** (small reference tables): `agentRegistry`,
      `djmdProperty`, `djmdKey`, `djmdColor`, `djmdCategory`,
@@ -700,10 +709,11 @@ assert exact counts.
    - **Referenced by the chosen tracks:** `djmdContent` rows, plus their
      `djmdArtist` (all artist roles), `djmdAlbum`, `djmdGenre`,
      `djmdLabel`, `djmdCue`, `contentCue`, `contentFile`, `djmdSongMyTag`,
-     `djmdSongPlaylist`, and `djmdSongHistory` with its `djmdHistory`
-     parents.
+     `djmdSongPlaylist`, `djmdMixerParam`, the active-censor tables, and
+     `djmdSongHistory` with its `djmdHistory` parents.
    - **Playlists:** those containing a chosen track, plus their ancestor
-     folders, plus every smart playlist (they have no member rows).
+     folders, every smart playlist (they have no member rows), the special
+     playlists and any tombstoned playlist.
    - **Left empty:** sampler, hot cue bank lists, related tracks, cloud
      tables, and anything not listed above.
 5. Write a filtered `masterPlaylists6.xml` next to the database, holding
@@ -712,9 +722,10 @@ assert exact counts.
    pyrekordbox and rekordbox-edit versions, DB version, schema hash
    (SHA-256 of sorted `table.column:type`), and row counts per table
    (FR-73).
-7. **Self-check:** open the fixture with
-   `Rekordbox6Database(path, unlock=False)`, run RBE `search` and the
-   plugin's index build, and compare the counts to the manifest.
+7. **Self-check:** open a copy of the fixture with
+   `Rekordbox6Database(path, unlock=False)`, run RBE `search`, and compare
+   the counts to the manifest; record how many tracks each smart playlist
+   matches. T4 adds the plugin's index build to this check.
 
 Audio and ANLZ files are **not** copied. `FolderPath` still points at the
 real files on the developer's machine.
@@ -775,7 +786,7 @@ Every task ends with `make check` passing.
 | # | Task | Implements |
 | --- | --- | --- |
 | T1 | Scaffold: pyproject (pins, `.python-version`), Makefile, ruff/mypy/pytest config, `.claude-plugin/plugin.json` (D-14 env), MCP server stub on `MCPServer` with `get_library_status` returning a constant and the `ToolError` boundary (D-20), `check_no_tracked_db.py`, CI (unit tests only, macOS + Windows), LICENSE, CLAUDE.md. **Install the plugin locally from a marketplace folder and measure the cold and warm start times** | D-02, D-05, D-12–15, D-20, NFR-05, 06, 09 |
-| T2 | `make_fixture.py` + manifest + `make setup`. **Confirm the survey's values against the fixture** (BPM ×100, Rating 0–5, StockDate, key notation), record the My Tag row shapes for Q-03, and update §6.3 | FR-70–74 |
+| T2 | `make_fixture.py` + manifest + `make setup`. **Confirm the survey's values against the fixture** (BPM ×100, Rating 0–5, StockDate, key notation), record the My Tag row shapes for Q-03, and update §6.3. *Done 2026-12-07; found the soft-deleted rows and the `IN_LAST` crash (survey)* | FR-70–74 |
 | T3 | Adapter: session, fingerprint, schema check, config; full `get_library_status` | FR-01–03, NFR-10, D-11 |
 | T4 | Index + `TrackQuery` + `core/filter.py` + `core/keys.py`; `search_tracks`, `get_track` | FR-10, 12, 13, NFR-03, 04 |
 | T5 | `find` skill | FR-11, FR-60 |
