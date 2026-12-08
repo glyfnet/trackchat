@@ -88,3 +88,44 @@ def my_tag_rows(db: Rekordbox6Database) -> list[MyTagRow]:
         )
         for r in rows
     ]
+
+
+@dataclass(frozen=True)
+class LookupRow:
+    id: str
+    name: str
+    uses: int  # live tracks pointing at the row
+
+
+def _lookup(db: Rekordbox6Database, table: str, name_col: str, fk: str) -> list[LookupRow]:
+    rows = db.session.execute(
+        text(
+            f"SELECT t.ID, t.{name_col}, "
+            f"  (SELECT COUNT(*) FROM djmdContent c WHERE c.{fk} = t.ID "
+            "     AND COALESCE(c.rb_local_deleted, 0) = 0) "
+            f"FROM {table} t WHERE COALESCE(t.rb_local_deleted, 0) = 0"
+        )
+    ).all()
+    return [LookupRow(str(r[0]), r[1] or "", int(r[2])) for r in rows]
+
+
+def colour_rows(db: Rekordbox6Database) -> list[LookupRow]:
+    """djmdColor rows; the name is in `Commnt` (survey)."""
+    return _lookup(db, "djmdColor", "Commnt", "ColorID")
+
+
+def key_rows(db: Rekordbox6Database) -> list[LookupRow]:
+    """djmdKey rows, whatever their notation (survey, `ScaleName`)."""
+    return _lookup(db, "djmdKey", "ScaleName", "KeyID")
+
+
+def artist_state(db: Rekordbox6Database, name: str) -> tuple[bool, bool]:
+    """(a live artist row has exactly this name, only a deleted one does)."""
+    live, dead = db.session.execute(
+        text(
+            "SELECT COALESCE(SUM(COALESCE(rb_local_deleted, 0) = 0), 0), "
+            "COALESCE(SUM(rb_local_deleted = 1), 0) FROM djmdArtist WHERE Name = :n"
+        ),
+        {"n": name},
+    ).one()
+    return int(live) > 0, int(live) == 0 and int(dead) > 0

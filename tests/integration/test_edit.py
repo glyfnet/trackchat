@@ -106,7 +106,9 @@ def test_query_targets_every_match(rt: Runtime, ids: list[str]) -> None:
         ({"field": "Genre", "value": "a", "match": "b", "replace": "c"}, ErrorCode.INVALID_INPUT),
         ({"field": "Genre", "match": "b"}, ErrorCode.INVALID_INPUT),
         ({"field": "BPM", "value": "120"}, ErrorCode.INVALID_INPUT),
-        ({"field": "Colour", "value": "Red"}, ErrorCode.INVALID_INPUT),
+        ({"field": "Colour", "value": "Mauve"}, ErrorCode.INVALID_INPUT),
+        ({"field": "Colour", "match": "R", "replace": "B"}, ErrorCode.INVALID_INPUT),
+        ({"field": "Key", "value": "H#"}, ErrorCode.INVALID_INPUT),
         ({"field": "Rating", "value": "7"}, ErrorCode.INVALID_INPUT),
     ],
 )

@@ -188,9 +188,11 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     ) -> Plan:
         """Preview a change to one field on many tracks; nothing is written. Fields:
         Title, Comment, ArtistName, AlbumName, ComposerName, Genre, Label, ISRC, TrackNo,
-        DiscNo, ReleaseYear, Rating (0-5). Give value to set it, or match + replace to
-        replace text inside it. Target tracks with track_ids (from search_tracks) or a
-        query (every match, ignoring limit). Show the plan to the user, then apply_plan."""
+        DiscNo, ReleaseYear, Rating (0-5), Remixer, OriginalArtist, Colour (a colour name,
+        or "none") and Key (Camelot or classic, or "none"). Give value to set it, or
+        match + replace to replace text inside it (not for Colour or Key). Target tracks
+        with track_ids (from search_tracks) or a query (every match, ignoring limit).
+        Show the plan to the user, then apply_plan."""
         return await rt.run(
             edit.plan_track_edit, rt, field, value, match, replace, track_ids, query
         )
