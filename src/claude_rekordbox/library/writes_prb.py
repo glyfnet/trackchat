@@ -104,3 +104,45 @@ def move(db: Rekordbox6Database, pid: str, parent_id: str | None, position: int 
 def delete(db: Rekordbox6Database, pid: str) -> int:
     db.delete_playlist(_playlist(db, pid))
     return 1
+
+
+def _content(db: Rekordbox6Database, tid: str) -> Any:
+    content = db.get_content(ID=tid)
+    if content is None:
+        raise PluginError(ErrorCode.NOT_FOUND, f"track {tid} no longer exists")
+    return content
+
+
+def set_content_ids(db: Rekordbox6Database, column: str, values: dict[str, str | None]) -> int:
+    """Point each track's `column` (ColorID, KeyID) at an existing row (spec §6.4 rule 6)."""
+    now = datetime.datetime.now()
+    for tid, value in values.items():
+        content = _content(db, tid)
+        setattr(content, column, value)
+        content.updated_at = now
+    return len(values)
+
+
+def _artist_id(db: Rekordbox6Database, name: str, cache: dict[str, str]) -> str:
+    if name not in cache:
+        row = (
+            db.query(tables.DjmdArtist)
+            .filter(tables.DjmdArtist.Name == name, tables.DjmdArtist.rb_local_deleted == 0)
+            .first()
+        )
+        cache[name] = str(row.ID if row is not None else db.add_artist(name).ID)
+    return cache[name]
+
+
+def set_artists(db: Rekordbox6Database, column: str, names: dict[str, str | None]) -> int:
+    """Set RemixerID or OrgArtistID by exact artist name, creating the artist if needed.
+
+    Never renames a shared row, and leaves rows that end up unused (spec §6.4 rule 5).
+    """
+    now = datetime.datetime.now()
+    cache: dict[str, str] = {}
+    for tid, name in names.items():
+        content = _content(db, tid)
+        setattr(content, column, _artist_id(db, name, cache) if name else None)
+        content.updated_at = now
+    return len(names)

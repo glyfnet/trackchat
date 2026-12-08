@@ -35,7 +35,10 @@ Tools: `get_library_status`, `search_tracks`, `get_track`,
    Pass `track_ids` from the search, or a `query` when the change applies
    to every match of a search (the plan then lists every track, ignoring
    `limit`). Fields: Title, Comment, ArtistName, AlbumName, ComposerName,
-   Genre, Label, ISRC, TrackNo, DiscNo, ReleaseYear, Rating (0 to 5).
+   Genre, Label, ISRC, TrackNo, DiscNo, ReleaseYear, Rating (0 to 5),
+   Remixer, OriginalArtist, Colour (a colour name such as Red or Aqua, or
+   "none") and Key (8A or Am, or "none"; value only). A Key plan warns
+   that re-analysis in Rekordbox may overwrite it: pass that on.
    For My Tags use `plan_my_tags`.
 4. **Show the plan.** Give the `summary`, then a table of `changes`
    (track, before, after). If `changes_total` is larger than the list,
