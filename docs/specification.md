@@ -452,10 +452,10 @@ depth-limited too.
 | `list_playlists` | R | FR-14 | `{under_path?, depth?, count_smart?, offset, limit≤500}` → depth-first list of `{id, name, path, kind: folder\|playlist\|smart, depth, count}`. `count` is tracks (playlist), children (folder), or matches (smart, only with `count_smart`). Names may contain `/`, so `depth` is authoritative and IDs are the unambiguous reference | index |
 | `get_playlist_tracks` | R | FR-14 | `{playlist, offset, limit}` → ordered `TrackPage` | PRB `get_playlist_contents` / `get_playlist_songs` (ordered by `TrackNo`) |
 | `list_my_tags` | R | FR-23 | – → tree of My Tag categories and tags, with counts | PRB `get_my_tag` |
-| `find_compatible_tracks` | R | FR-15 | `{track_id, bpm_tolerance_pct?, include_half_double?, extra: TrackQuery?}` → `TrackPage` plus a key relation per track | `core/keys.py` + filter |
+| `find_compatible_tracks` | R | FR-15 | `{track_id, bpm_tolerance_pct?, include_half_double?, extra: TrackQuery?}` → `{seed, bpm_range, keys, total, offset, tracks: [TrackSummary + key_relation, bpm_change_pct], warnings}`. Closest first (same key, then smallest BPM change) unless `extra.sort` is set. `extra` may not set BPM or key filters. A seed without a key matches on BPM only, with a warning; one without a BPM is `INVALID_INPUT` | `core/keys.py`, `core/ordering.py` + filter |
 | `get_library_stats` | R | FR-16 | `{scope: TrackQuery?}` → counts by genre, key, BPM bucket (5 BPM), format, rating; never played; added in the last 30 days | `core/stats.py` |
 | `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, offset, limit}` → grouped findings | `core/duplicates.py`, filesystem `stat` |
-| `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}` → `{ordered: [TrackSummary], transitions: [{from, to, key_relation, bpm_change_pct, clash}]}` | `core/ordering.py` |
+| `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}`, at most 200 tracks → `{mode, ordered: [TrackSummary], transitions: [{from_id, to_id, key_relation, bpm_change_pct, clash}], clash_count, total_length_s}` | `core/ordering.py` |
 
 ### 8.2 Plans
 
@@ -567,9 +567,13 @@ index instead.
   BPM. Each step picks the remaining track with the lowest
   `cost = 3·key_distance + |Δbpm%|`, preferring tracks within
   `bpm_tolerance_pct`, with ties broken by ID. The result is deterministic.
-- Each transition reports `key_relation` (`same`, `±1`, `relative`, or
-  `clash`) and `bpm_change_pct`. `clash` means the keys are not
-  compatible or the BPM is outside tolerance.
+- Each transition reports `key_relation` (`same`, `±1`, `relative`,
+  `clash`, or `unknown` when a key is missing) and `bpm_change_pct`.
+  `clash` means the keys are not compatible, the BPM is outside
+  tolerance, or either value is missing.
+- Missing values: tracks without a BPM go last in `bpm_ramp`; in
+  `harmonic` a missing key counts as distance 7 and a missing BPM as a
+  50% change, so such tracks are picked last.
 
 ### 9.4 Duplicates and untagged (`duplicates.py`)
 
@@ -814,7 +818,7 @@ Every task ends with `make check` passing.
 | T7 | *Done 2026-12-07.* Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
 | T8 | *Done 2026-12-07.* `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
 | T9 | *Done 2026-12-07.* `plan_playlist_change`: create, create_folder, add, remove (own implementation, D-16), reorder, rename, move, delete (folder guard) + the `playlist` skill | FR-30–32, 62, D-16 |
-| T10 | `find_compatible_tracks`, `order_tracks` | FR-15, 34 |
+| T10 | *Done 2026-12-07.* `find_compatible_tracks`, `order_tracks` | FR-15, 34 |
 | T11 | `prep-set` skill | FR-63 |
 | T12 | `plan_track_edit` for PRB fields (Colour, Remixer, OriginalArtist, Key) | FR-22, 24 |
 | T13 | Smart playlists, duplicate, merge | FR-33, 35 |

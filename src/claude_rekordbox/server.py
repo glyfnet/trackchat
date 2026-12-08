@@ -6,7 +6,7 @@ Stdout belongs to the MCP stdio transport (D-12); nothing here prints.
 import functools
 import logging
 from collections.abc import Awaitable, Callable
-from typing import ParamSpec, TypeVar
+from typing import Literal, ParamSpec, TypeVar
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -19,9 +19,9 @@ from claude_rekordbox.models.plan import ApplyResult, BackupList, ChangeList, Pl
 from claude_rekordbox.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from claude_rekordbox.models.query import TrackQuery
 from claude_rekordbox.models.status import LibraryStatus
-from claude_rekordbox.models.track import TrackDetail, TrackPage
+from claude_rekordbox.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import edit, playlist_change, playlists, safety, search
+from claude_rekordbox.tools import edit, playlist_change, playlists, safety, search, sets
 from claude_rekordbox.tools.status import library_status
 
 log = logging.getLogger("claude_rekordbox")
@@ -138,6 +138,43 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     async def list_my_tags() -> MyTagTree:
         """My Tag sections and their tags, with how many tracks carry each tag."""
         return await rt.run(playlists.list_my_tags, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def find_compatible_tracks(
+        track_id: str,
+        bpm_tolerance_pct: float | None = None,
+        include_half_double: bool = False,
+        extra: TrackQuery | None = None,
+    ) -> CompatiblePage:
+        """Tracks that mix with one track: a compatible key (same, one step either way
+        on the Camelot wheel, or the relative major/minor) and a BPM within the tolerance
+        (default from config, 6%). include_half_double also matches half and double
+        tempo. extra narrows further with any search_tracks filter (not BPM or key) and
+        sets limit, offset and sort. Closest matches come first."""
+        return await rt.run(
+            sets.find_compatible_tracks, rt, track_id, bpm_tolerance_pct, include_half_double, extra
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def order_tracks(
+        track_ids: list[str] | None = None,
+        playlist: str | None = None,
+        mode: Literal["harmonic", "bpm_ramp"] = "harmonic",
+        direction: Literal["up", "down", "peak"] = "up",
+        peak_at: float = 0.7,
+        start_track_id: str | None = None,
+    ) -> OrderedSet:
+        """Suggest a play order for up to 200 tracks (track_ids or a playlist); writes
+        nothing. harmonic chains compatible keys with small BPM steps, starting at
+        start_track_id or the slowest track. bpm_ramp sorts by BPM: up, down, or peak
+        (rising to the fastest track at peak_at, a fraction of the set, then falling).
+        Returns each transition with its key relation, BPM change and whether it
+        clashes. To save the order, plan a playlist create or reorder."""
+        return await rt.run(
+            sets.order_tracks, rt, track_ids, playlist, mode, direction, peak_at, start_track_id
+        )
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
