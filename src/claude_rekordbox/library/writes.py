@@ -14,7 +14,12 @@ from pathlib import Path
 from filelock import Timeout
 from pyrekordbox import Rekordbox6Database
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
-from rekordbox_edit.errors import DatabaseBusyError, InputError, RekordboxRunningError
+from rekordbox_edit.errors import (
+    DatabaseBusyError,
+    DependencyMissingError,
+    InputError,
+    RekordboxRunningError,
+)
 from rekordbox_edit.locking import database_lock
 
 from claude_rekordbox.errors import ErrorCode, PluginError
@@ -54,6 +59,8 @@ def map_upstream(exc: BaseException) -> PluginError | None:
         return PluginError(ErrorCode.LOCKED, str(exc))
     if isinstance(exc, InputError):
         return PluginError(ErrorCode.INVALID_INPUT, str(exc))
+    if isinstance(exc, DependencyMissingError):
+        return PluginError(ErrorCode.FFMPEG_MISSING, str(exc))
     return None
 
 

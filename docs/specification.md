@@ -469,9 +469,9 @@ IDs at plan time and lists those IDs in the plan.
 | `plan_track_edit` | FR-20, 21, 22, 24 | `{track_ids\|query, field, value}` or `{…, field, match, replace}`. `match` is a plain substring (RBE `str.replace`); a `query` targets every match, ignoring `limit`/`offset` | RBE fields (`Title, Comment, ArtistName, AlbumName, ComposerName, Genre, Label, ISRC, TrackNo, DiscNo, ReleaseYear, Rating`): RBE `edit` (D-09). PRB fields (`Colour, Remixer, OriginalArtist, Key`): `writes_prb.py`. `Colour` and `Key` take a `value` only (`"none"` or `""` clears them to `'0'`); `Remixer` and `OriginalArtist` also take match/replace, and `""` clears them to NULL. Unchanged tracks are skipped as `no_change` |
 | `plan_my_tags` | FR-23 | `{track_ids\|query, add: [name], remove: [name], create_missing_in?: section}`. Names resolve by unique name or `Section/Tag`; an unknown tag to add needs `create_missing_in` (the section is created if new). Removal deletes the `DjmdSongMyTag` rows, as pyrekordbox's `delete` does. Unchanged tracks are skipped as `no_change` | `writes_prb.py`: new `DjmdSongMyTag(ID=uuid4, UUID=uuid4, MyTagID, ContentID, TrackNo=None)`; new tags `DjmdMyTag(Attribute=0, ParentID=<section>, Seq=n+1)` with a 32-bit ID; sections use `Attribute=1, ParentID="root"` |
 | `plan_playlist_change` | FR-30–33, 35 | A `PlaylistAction` (discriminated union, §8.3) | PRB playlist functions |
-| `plan_relink` | FR-25 | `{track_ids\|query, match, replace, allow_missing=false, allow_mismatch=false}` | RBE `edit FolderPath` |
-| `plan_remove_tracks` | FR-43 | `{track_ids, delete_files=false}` | RBE `remove` |
-| `plan_import` | FR-44 | `{paths, recurse=false, playlist?}` | RBE `import_tracks` |
+| `plan_relink` | FR-25 | `{track_ids\|query, match, replace, allow_missing=false, allow_mismatch=false}`. Skips are explained in warnings; relinking to a file whose size differs needs FFmpeg's `ffprobe` (`FFMPEG_MISSING`) | RBE `edit FolderPath` |
+| `plan_remove_tracks` | FR-43 | `{track_ids, delete_files=false}`. Each change shows the track's playlist and My Tag counts; `delete_files` sets `needs_file_delete_confirmation` and warns that backups don't hold audio | RBE `remove` |
+| `plan_import` | FR-44 | `{paths, recurse=false, playlist?}`. A folder needs `recurse=true`; the playlist is resolved like any other, then passed to RBE by name, so a name shared by two regular playlists is refused. Tags are read with mutagen (no FFmpeg) | RBE `import_tracks` |
 | `plan_convert` | FR-45 | `{track_ids\|query, format_out, delete_originals: none\|…}` | RBE `convert` (needs FFmpeg; refuses to plan if FFmpeg is missing) |
 | `plan_restore` | FR-54 | `{backup_id}` | `safety/backup.py` |
 
@@ -838,7 +838,7 @@ Every task ends with `make check` passing.
 | T13 | *Done 2026-12-08.* Smart playlists, duplicate, merge, and the `IN_LAST` workaround | FR-33, 35 |
 | T14 | *Done 2026-12-08.* `check_library`, `get_library_stats` + the `health-check` skill | FR-16, 40–42, 65 |
 | T15 | *Done 2026-12-08.* `plan_my_tags` (after Q-03) | FR-23 |
-| T16 | `plan_relink`, `plan_remove_tracks`, `plan_import`, plus `share/` file backup and restore (D-19) | FR-25, 43, 44, D-19 |
+| T16 | *Done 2026-12-08.* `plan_relink`, `plan_remove_tracks`, `plan_import`, plus `share/` file backup and restore (D-19) | FR-25, 43, 44, D-19 |
 | T17 | `clean-tags` skill | FR-64 |
 | T18 | `plan_convert` | FR-45 |
 | T19 | Tool reference generation in CI, install docs, release packaging (Q-06) | NFR-07, 09 |
