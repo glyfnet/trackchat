@@ -481,11 +481,17 @@ def self_check(target: Path, counts: dict[str, int]) -> dict[str, int | None]:
             n_search = len(search(db, SearchRequest()).tracks)
             n_content = db.get_content().count()
             n_playlists = db.get_playlist().count()
+            sys.path.insert(0, str(ROOT / "src"))
+            from claude_rekordbox.library.index import build_index
+
+            n_indexed = len(build_index(db.session).tracks)
             smart: dict[str, int | None] = {}
             for pl in db.get_playlist().all():
                 if pl.Attribute == 4:
                     try:
-                        smart[str(pl.ID)] = db.get_playlist_contents(pl).count()
+                        smart[str(pl.ID)] = sum(
+                            1 for c in db.get_playlist_contents(pl) if not c.rb_local_deleted
+                        )
                     except AttributeError:  # pyrekordbox 0.4.4 IN_LAST bug (survey)
                         smart[str(pl.ID)] = None
         finally:
@@ -495,7 +501,16 @@ def self_check(target: Path, counts: dict[str, int]) -> dict[str, int | None]:
         raise SystemExit(f"self-check failed: search={n_search} content={n_content} {counts}")
     if n_playlists != counts["djmdPlaylist"]:
         raise SystemExit("self-check failed: playlist count differs from manifest")
-    log(f"self-check ok: {n_content} tracks, {n_playlists} playlists")
+    conn = sqlite3.connect(target)
+    try:
+        n_dead = conn.execute(
+            "SELECT COUNT(*) FROM djmdContent WHERE rb_local_deleted != 0 OR ServiceID != 0"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    if n_indexed != n_content - n_dead:
+        raise SystemExit(f"self-check failed: index has {n_indexed}, expected {n_content - n_dead}")
+    log(f"self-check ok: {n_content} rows, {n_indexed} live in the index, {n_playlists} playlists")
     return smart
 
 

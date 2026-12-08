@@ -211,6 +211,10 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
 - `_create_playlist` adds the row to `masterPlaylists6.xml` in memory. Only
   `db.commit()` saves it.
 
+- `djmdCue.Kind`: `0` = memory cue, otherwise the hot cue number
+  (pyrekordbox format docs). The maintainer's library uses 1, 2, 3, 5–9
+  (no 4).
+
 ### Smart lists (`db6/smartlist.py`)
 
 - `Condition(property, operator, unit, value_left, value_right)`, a
@@ -284,7 +288,10 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
   FastMCP-style API) with `@server.tool(annotations=..., structured_output=...)`,
   `run("stdio")`, and `mcp.server.mcpserver.exceptions.ToolError` for
   anticipated failures. Any other exception reaches the model only as
-  `Error executing tool <name>`. `mcp.Client(server_instance)` connects
+  `Error executing tool <name>`. **A `ToolError`'s text is also prefixed:**
+  the result reads `Error executing tool <name>: <our message>`
+  (`tools/base.py`, checked in T4), so the stable code follows that prefix
+  rather than starting the text. `mcp.Client(server_instance)` connects
   in-process for tests. It requires pydantic ≥ 2.12, which is compatible
   with RBE's `pydantic>=2,<3`.
 

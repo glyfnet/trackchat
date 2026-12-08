@@ -24,6 +24,8 @@ class LibraryStatus(BaseModel):
     playlist_count: int | None
     last_backup: datetime | None
     schema_issues: list[str]
+    #: Tracks whose key spelling could not be parsed; they never match key filters.
+    unparsed_keys: int | None
     #: Plain-language next steps for the user (enable writes, close Rekordbox, ...).
     hints: list[str]
     server_version: str

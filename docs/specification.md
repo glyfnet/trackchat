@@ -372,8 +372,12 @@ Text matching is a case- and accent-insensitive substring match.
   file_exists, file_created, analysed, my_tags, playlists (paths),
   hot_cue_count, memory_cue_count, last_played, history_count`.
 - **`TrackPage`**: `total, offset, tracks: list[TrackSummary],
-  query_echo` (the normalised query, so Claude can show what it searched
-  for, FR-11).
+  query_echo` (the filters that were set, normalised: keys in Camelot and
+  the applied limit, so Claude can show what it searched for, FR-11).
+- `TrackSummary.key` is Camelot and `key_classic` the classic name.
+  Membership filters (`in_playlists`, `not_in_any_playlist`) count regular
+  playlists; `in_playlists` also accepts a smart playlist (evaluated with
+  pyrekordbox, tombstones dropped) or a folder (everything below it).
 
 ### 7.3 `Plan` (FR-50, FR-51)
 
@@ -399,7 +403,9 @@ Change  {track_id?, label, field, before, after}   # label = "Artist – Title" 
 ### 7.4 Errors
 
 The server raises `ToolError(f"{code}: {message}")` (D-20). The tool
-result then has `is_error=True` and the text starts with the code. Error
+result then has `is_error=True` and its text is
+`Error executing tool <name>: <CODE>: <message>`; the SDK adds that prefix
+to every `ToolError` (survey). Skills look for the code after the prefix. Error
 messages stay under 2,000 characters, because Claude Code keeps only the
 first and last 5,000 characters of a longer error. Codes, from
 `errors.py`:
@@ -427,7 +433,12 @@ a plan. `apply_plan` is the only tool that writes.
 **Output size:** Claude Code warns above 10,000 tokens per tool result and
 by default saves results over 25,000 tokens (or 50,000 characters) to a
 file instead of showing them inline. NFR-04's cap (50 rows, about 8 KB)
-keeps every response well below both limits. Responses that could grow
+keeps every response well below both limits. *Measured in T4:* the SDK's
+default text copy of a result is JSON indented by two spaces, so the tool
+boundary returns its own `CallToolResult` with compact JSON text (nulls
+omitted) and the full `structured_content`. A 50-track page is then about
+11 KB (roughly 3k tokens), not 8 KB; `query_echo` lists only the filters
+that were set. Responses that could grow
 (`check_library`, `list_playlists`, `get_library_stats`) are paged or
 depth-limited too.
 
@@ -732,7 +743,8 @@ library instead of the live one. The maintainer keeps one in
 7. **Self-check:** open a copy of the fixture with
    `Rekordbox6Database(path, unlock=False)`, run RBE `search`, and compare
    the counts to the manifest; record how many tracks each smart playlist
-   matches. T4 adds the plugin's index build to this check.
+   matches, and build the plugin's index to check it holds every live
+   track.
 
 Audio and ANLZ files are **not** copied. `FolderPath` still points at the
 real files on the developer's machine.
@@ -795,7 +807,7 @@ Every task ends with `make check` passing.
 | T1 | Scaffold: pyproject (pins, `.python-version`), Makefile, ruff/mypy/pytest config, `.claude-plugin/plugin.json` (D-14 env), MCP server stub on `MCPServer` with `get_library_status` returning a constant and the `ToolError` boundary (D-20), `check_no_tracked_db.py`, CI (unit tests only, macOS + Windows), LICENSE, CLAUDE.md. **Install the plugin locally from a marketplace folder and measure the cold and warm start times** | D-02, D-05, D-12–15, D-20, NFR-05, 06, 09 |
 | T2 | `make_fixture.py` + manifest + `make setup`. **Confirm the survey's values against the fixture** (BPM ×100, Rating 0–5, StockDate, key notation), record the My Tag row shapes for Q-03, and update §6.3. *Done 2026-12-07; found the soft-deleted rows and the `IN_LAST` crash (survey)* | FR-70–74 |
 | T3 | Adapter: session, fingerprint, schema check, config; full `get_library_status`. *Done 2026-12-07: first call 0.14 s on the full encrypted copy* | FR-01–03, NFR-10, D-11 |
-| T4 | Index + `TrackQuery` + `core/filter.py` + `core/keys.py`; `search_tracks`, `get_track` | FR-10, 12, 13, NFR-03, 04 |
+| T4 | Index + `TrackQuery` + `core/filter.py` + `core/keys.py`; `search_tracks`, `get_track`. *Done 2026-12-07: index 0.195 s for 5,520 rows (2,721 live); searches 7–23 ms* | FR-10, 12, 13, NFR-03, 04 |
 | T5 | `find` skill | FR-11, FR-60 |
 | T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags` | FR-14 |
 | T7 | Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
