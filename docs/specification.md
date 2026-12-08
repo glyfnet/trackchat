@@ -460,6 +460,7 @@ depth-limited too.
 | `find_compatible_tracks` | R | FR-15 | `{track_id, bpm_tolerance_pct?, include_half_double?, extra: TrackQuery?}` → `{seed, bpm_range, keys, total, offset, tracks: [TrackSummary + key_relation, bpm_change_pct], warnings}`. Closest first (same key, then smallest BPM change) unless `extra.sort` is set. `extra` may not set BPM or key filters. A seed without a key matches on BPM only, with a warning; one without a BPM is `INVALID_INPUT` | `core/keys.py`, `core/ordering.py` + filter |
 | `get_library_stats` | R | FR-16 | `{scope: TrackQuery?}` → counts by genre (top 30, the rest as `(other)`), key, BPM bucket (5 BPM), format, rating; total length; never played; added in the last 30 days | `core/stats.py` |
 | `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, strict_duplicates?, offset, limit}` → `{checked_tracks, totals, missing_files, duplicates: [{key, reason: same_file\|same_name, copies}], untagged: [{track, missing}], untagged_by_reason}`. `offset`/`limit` page each list separately | `core/duplicates.py`, filesystem `stat` |
+| `check_gig_ready` | R | FR-80 | `{playlist, older_players?, min_bitrate=320, offset, limit}` → `{playlist, track_count, total_length_s, bpm_range, ready, totals, issues: [{position, track, format, bitrate, sample_rate, problems, blocking}], options}` | `core/gig.py`, `reads.cue_counts`, filesystem `stat` |
 | `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}`, at most 200 tracks → `{mode, ordered: [TrackSummary], transitions: [{from_id, to_id, key_relation, bpm_change_pct, clash}], clash_count, total_length_s}` | `core/ordering.py` |
 
 ### 8.2 Plans
@@ -606,6 +607,19 @@ and refuses folders and repeated sources; the sources are not changed.
   apply, so "not analysed yet" (fixed in Rekordbox) is kept apart from
   "missing tags" (fixed with `plan_track_edit`).
 
+### 9.5 Gig readiness (`gig.py`, FR-80)
+
+Per position in playlist order: `missing_file` (no file on disk),
+`unsupported_format` (unknown format; with `older_players`, also FLAC and
+ALAC) and `sample_rate_too_high` (with `older_players`, over 48 kHz) block.
+`low_bitrate` (MP3 or AAC below `min_bitrate`), `not_analysed`, `no_cues`
+(no live `djmdCue` row), `no_key`, `no_bpm`, `repeated` (same track ID
+again) and `duplicate` (same `duplicate_key` as an earlier track) are
+warnings. An `m4a` file at 400 kbps or more is taken to be ALAC, since
+`FileType` doesn't tell AAC and ALAC apart. The player limits (older
+players: CDJs and XDJs before the CDJ-2000NXS2 and XDJ-1000MK2) come from
+Pioneer DJ's published specs and are **not verified on hardware**.
+
 ## 10. Safety model (`safety/`)
 
 ### 10.1 Plan store
@@ -700,6 +714,7 @@ skill being followed (requirements §1.7).
 | `prep-set` (FR-63) | `/trackchat:prep-set <brief>` | Ask about length, BPM range, style, and where to save. Search, choose tracks to fill the length (summing `length_s`), run `order_tracks`, show transitions and clashes, then plan a playlist `create` and apply after confirmation. |
 | `clean-tags` (FR-64) | `/trackchat:clean-tags [scope]` | Find common patterns (`(Original Mix)`, double spaces, trailing spaces, ALL CAPS, `feat.` variants, missing genre). Propose one `plan_track_edit` per pattern and apply each after confirmation. |
 | `health-check` (FR-65) | `/trackchat:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
+| `gig-ready` (FR-66, FR-80) | `/trackchat:gig-ready <playlist>` | Call `check_gig_ready` (asking about older players only if it matters), give the verdict, list blocking problems then grouped warnings, and offer fixes: relink, convert, remove a repeated entry; analysis and cues are fixed in Rekordbox. |
 | `setup` (NFR-09, FR-01, FR-03) | `/trackchat:setup` | List the prerequisites the user installs (uv, Rekordbox, optional FFmpeg), check `uv --version`, run the manifest's command with `doctor` (which installs the dependencies), explain each report line, and say how to turn writes on without doing it (D-24). |
 
 The shared skill text says: always show the plan before applying; never
@@ -850,6 +865,7 @@ Every task ends with `make check` passing.
 | T19 | *Done 2026-12-08.* Tool reference generation in CI (`scripts/gen_tool_reference.py --check` in CI and `make check`), install docs, release packaging (Q-06: the repo is its own marketplace), plugin icon (`scripts/make_icon.py`), CI actions off Node 20 | NFR-07, 09 |
 | T20 | *Done 2026-12-08.* Guided setup: `/trackchat:setup` skill, `trackchat doctor`, `SessionStart` uv check, `--no-dev` in the manifest | NFR-09, D-24 |
 | T21 | *Done 2026-12-08.* Rename everything to `trackchat` (D-25) | D-25 |
+| T22 | *Done 2026-12-08.* `check_gig_ready` and the `gig-ready` skill | FR-66, FR-80 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).

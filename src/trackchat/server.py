@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from trackchat import __version__
 from trackchat.errors import ErrorCode, PluginError
+from trackchat.models.gig import GigReadiness
 from trackchat.models.health import LibraryCheck, LibraryStats
 from trackchat.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
@@ -25,6 +26,7 @@ from trackchat.runtime import Runtime
 from trackchat.tools import (
     collection,
     edit,
+    gig,
     health,
     my_tags,
     playlist_change,
@@ -174,6 +176,26 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         page each list separately. scope narrows it with search_tracks filters."""
         return await rt.run(
             health.check_library, rt, checks, scope, strict_duplicates, offset, limit
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def check_gig_ready(
+        playlist: str,
+        older_players: bool = False,
+        min_bitrate: int = 320,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> GigReadiness:
+        """Check that every track in a playlist will play on the night, before
+        exporting it to USB. Blocking: missing_file, unsupported_format and
+        sample_rate_too_high. Warnings: low_bitrate (lossy below min_bitrate kbps),
+        not_analysed (no beat grid), no_cues, no_key, no_bpm, repeated (listed twice) and
+        duplicate (another copy of a track already in the set). older_players: CDJs and
+        XDJs older than the CDJ-2000NXS2 and XDJ-1000MK2, which can't play FLAC or ALAC
+        and read up to 48 kHz. ready is true when nothing blocks."""
+        return await rt.run(
+            gig.check_gig_ready, rt, playlist, older_players, min_bitrate, offset, limit
         )
 
     @server.tool(annotations=READ_ONLY)

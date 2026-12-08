@@ -217,3 +217,16 @@ def share_files(db: Rekordbox6Database, track_ids: list[str]) -> list[str]:
                     if (art.parent / name).is_file():
                         out.add(art.parent / name)
     return sorted(str(p) for p in out)
+
+
+def cue_counts(db: Rekordbox6Database, track_ids: list[str]) -> dict[str, int]:
+    """Track ID -> live memory and hot cues (`djmdCue`, survey "Cues")."""
+    want = set(track_ids)
+    out: dict[str, int] = dict.fromkeys(track_ids, 0)
+    rows = db.session.execute(
+        text("SELECT ContentID FROM djmdCue WHERE COALESCE(rb_local_deleted, 0) = 0")
+    )
+    for (cid,) in rows:
+        if str(cid) in want:
+            out[str(cid)] += 1
+    return out

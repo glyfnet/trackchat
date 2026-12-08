@@ -10,6 +10,7 @@ that token after the user agrees (spec §10).
 | Tool | Kind |
 | --- | --- |
 | [`apply_plan`](#apply_plan) | writes |
+| [`check_gig_ready`](#check_gig_ready) | read-only |
 | [`check_library`](#check_library) | read-only |
 | [`find_compatible_tracks`](#find_compatible_tracks) | read-only |
 | [`get_library_stats`](#get_library_stats) | read-only |
@@ -149,6 +150,333 @@ Output:
     "warnings"
   ],
   "title": "ApplyResult",
+  "type": "object"
+}
+```
+
+</details>
+
+## check_gig_ready
+
+Check that every track in a playlist will play on the night, before exporting it to USB. Blocking: missing_file, unsupported_format and sample_rate_too_high. Warnings: low_bitrate (lossy below min_bitrate kbps), not_analysed (no beat grid), no_cues, no_key, no_bpm, repeated (listed twice) and duplicate (another copy of a track already in the set). older_players: CDJs and XDJs older than the CDJ-2000NXS2 and XDJ-1000MK2, which can't play FLAC or ALAC and read up to 48 kHz. ready is true when nothing blocks.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `playlist` | string | yes | |
+| `older_players` | boolean |  | `false` |
+| `min_bitrate` | integer |  | `320` |
+| `offset` | integer |  | `0` |
+| `limit` | integer or null |  | `null` |
+
+Returns `GigReadiness`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "limit": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Limit"
+    },
+    "min_bitrate": {
+      "default": 320,
+      "title": "Min Bitrate",
+      "type": "integer"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "older_players": {
+      "default": false,
+      "title": "Older Players",
+      "type": "boolean"
+    },
+    "playlist": {
+      "title": "Playlist",
+      "type": "string"
+    }
+  },
+  "required": [
+    "playlist"
+  ],
+  "title": "check_gig_readyArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "GigIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "bitrate": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bitrate"
+        },
+        "blocking": {
+          "title": "Blocking",
+          "type": "boolean"
+        },
+        "format": {
+          "enum": [
+            "mp3",
+            "mp4",
+            "m4a",
+            "flac",
+            "wav",
+            "aiff",
+            "unknown"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "position": {
+          "title": "Position",
+          "type": "integer"
+        },
+        "problems": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Problems",
+          "type": "array"
+        },
+        "sample_rate": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sample Rate"
+        },
+        "track": {
+          "$ref": "#/$defs/TrackSummary"
+        }
+      },
+      "required": [
+        "position",
+        "track",
+        "format",
+        "bitrate",
+        "sample_rate",
+        "problems",
+        "blocking"
+      ],
+      "title": "GigIssue",
+      "type": "object"
+    },
+    "TrackSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Added"
+        },
+        "artist": {
+          "title": "Artist",
+          "type": "string"
+        },
+        "bpm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bpm"
+        },
+        "colour": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Colour"
+        },
+        "genre": {
+          "title": "Genre",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key"
+        },
+        "key_classic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key Classic"
+        },
+        "length_s": {
+          "title": "Length S",
+          "type": "integer"
+        },
+        "play_count": {
+          "title": "Play Count",
+          "type": "integer"
+        },
+        "rating": {
+          "title": "Rating",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "artist",
+        "title",
+        "bpm",
+        "key",
+        "key_classic",
+        "genre",
+        "rating",
+        "colour",
+        "length_s",
+        "added",
+        "play_count"
+      ],
+      "title": "TrackSummary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "bpm_range": {
+      "anyOf": [
+        {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Bpm Range"
+    },
+    "issues": {
+      "items": {
+        "$ref": "#/$defs/GigIssue"
+      },
+      "title": "Issues",
+      "type": "array"
+    },
+    "limit": {
+      "title": "Limit",
+      "type": "integer"
+    },
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "options": {
+      "additionalProperties": true,
+      "title": "Options",
+      "type": "object"
+    },
+    "playlist": {
+      "title": "Playlist",
+      "type": "string"
+    },
+    "ready": {
+      "title": "Ready",
+      "type": "boolean"
+    },
+    "total_length_s": {
+      "title": "Total Length S",
+      "type": "integer"
+    },
+    "totals": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Totals",
+      "type": "object"
+    },
+    "track_count": {
+      "title": "Track Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "playlist",
+    "track_count",
+    "total_length_s",
+    "bpm_range",
+    "ready",
+    "totals",
+    "issues",
+    "offset",
+    "limit",
+    "options"
+  ],
+  "title": "GigReadiness",
   "type": "object"
 }
 ```
