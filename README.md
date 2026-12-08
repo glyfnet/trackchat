@@ -65,6 +65,7 @@ Claude for the library status, which shows the config file's path, and set
 | `/trackchat:playlist` | "make a smart playlist of everything added this month" |
 | `/trackchat:prep-set` | "a 90 minute warm-up from 118 to 124 BPM, saved in Gigs" |
 | `/trackchat:clean-tags` | "tidy the tags in my Techno playlist" |
+| `/trackchat:gig-ready` | "is my Friday set ready to export?", "will it play on old CDJs?" |
 | `/trackchat:health-check` | "what's wrong with my library?" |
 | `/trackchat:setup` | "set up the trackchat plugin", "why aren't the rekordbox tools working?" |
 

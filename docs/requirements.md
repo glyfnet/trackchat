@@ -84,9 +84,20 @@ spec and every later task refer to. Priority: **M** = must have for v1,
 | FR-63 | S | `prep-set` | Build a set: pick tracks by style, length and BPM range, order them (FR-34), and write a playlist |
 | FR-64 | S | `clean-tags` | Guided tag cleanup (common junk patterns, casing, missing genres) |
 | FR-65 | S | `health-check` | Missing files, duplicates, untagged tracks (FR-40–42) |
+| FR-66 | S | `gig-ready` | Check a set before exporting it to USB (FR-80) |
 
 Skills only explain workflows. Every rule (thresholds, confirmations,
 validation) is enforced by the server.
+
+### 1.9 Gigs, history and sharing (v1.1)
+
+| ID | P | Requirement | Backed by |
+| --- | --- | --- | --- |
+| FR-80 | S | Check a playlist before a gig: files that are missing or won't play on the chosen players (blocking), and lossy files below a bitrate, tracks with no beat grid, cues, key or BPM, and repeated or duplicate tracks (warnings). | plugin, PRB `djmdCue` |
+| FR-81 | S | Play history: list history sessions and the tracks played in each, find tracks not played out since a date, and leave recently played tracks out of a search. | PRB `djmdHistory`, `djmdSongHistory` |
+| FR-82 | S | Match a pasted tracklist against the library, offline and fuzzily, and say which tracks the user owns and which are missing. | plugin |
+| FR-83 | S | Export a playlist as M3U8, CSV or a printable setlist. The server returns the text; it writes no files. | plugin |
+| FR-84 | S | Quality audit: lossy copies below a bitrate, and which have a better copy in the library, with a plan to swap the better copy into the playlists. | plugin, PRB |
 
 ### 1.8 Test fixtures
 
