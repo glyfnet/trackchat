@@ -117,7 +117,93 @@ class Delete(_Action):
     )
 
 
+SmartProperty = Literal[
+    "artist",
+    "album",
+    "albumArtist",
+    "originalArtist",
+    "bpm",
+    "grouping",
+    "comments",
+    "producer",
+    "stockDate",
+    "dateCreated",
+    "counter",
+    "fileName",
+    "genre",
+    "key",
+    "label",
+    "myTag",
+    "rating",
+    "dateReleased",
+    "remixedBy",
+    "duration",
+    "name",
+    "year",
+]
+SmartOperator = Literal[
+    "equal",
+    "not_equal",
+    "greater",
+    "less",
+    "in_range",
+    "in_last",
+    "not_in_last",
+    "contains",
+    "not_contains",
+    "starts_with",
+    "ends_with",
+]
+
+
+class SmartCondition(BaseModel):
+    """One rule. stockDate is the date added, counter the play count, grouping the colour,
+    duration in seconds, dates as YYYY-MM-DD, bpm in real BPM, myTag a My Tag name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    property: SmartProperty
+    operator: SmartOperator
+    value: str | float
+    value2: str | float | None = Field(default=None, description="Upper bound for in_range")
+    unit: Literal["day", "month"] | None = Field(
+        default=None, description="For in_last and not_in_last"
+    )
+
+
+class CreateSmart(_Action):
+    action: Literal["create_smart"]
+    name: str = Field(min_length=1)
+    parent_path: str | None = None
+    match: Literal["all", "any"] = "all"
+    conditions: list[SmartCondition] = Field(min_length=1)
+
+
+class Duplicate(_Action):
+    action: Literal["duplicate"]
+    playlist: str
+    new_name: str = Field(min_length=1)
+    parent_path: str | None = Field(default=None, description="Default: the same folder")
+
+
+class Merge(_Action):
+    action: Literal["merge"]
+    sources: list[str] = Field(min_length=2, description="Playlists to combine, in this order")
+    target_name: str = Field(min_length=1)
+    parent_path: str | None = None
+
+
 PlaylistAction = Annotated[
-    CreatePlaylist | CreateFolder | AddTracks | RemoveTracks | Reorder | Rename | Move | Delete,
+    CreatePlaylist
+    | CreateFolder
+    | CreateSmart
+    | AddTracks
+    | RemoveTracks
+    | Reorder
+    | Rename
+    | Move
+    | Delete
+    | Duplicate
+    | Merge,
     Field(discriminator="action"),
 ]

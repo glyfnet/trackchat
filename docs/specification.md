@@ -500,7 +500,9 @@ comes back at plan time, not from `Condition.__post_init__` at apply time.
 More rules:
 
 - `IN_RANGE` needs `value2`. `IN_LAST` and `NOT_IN_LAST` need `unit`
-  (`month` is confirmed; TODO Q-15 for the others) and an integer `value`.
+  and a whole-number `value`. Units are `day` and `month`, the two
+  pyrekordbox knows; only `month` is confirmed from Rekordbox (Q-15), so a
+  `day` plan carries a warning.
 - Dates are `YYYY-MM-DD`. Plain-language keys are converted to the stored
   `ScaleName` spelling before the condition is built (`8A` → `Am`).
 - `myTag` values are given as My Tag names, converted to IDs, and then to
@@ -509,10 +511,10 @@ More rules:
   `grouping` values are given as colour names and converted to `ColorID`.
 - `bpm` values are given in real BPM and written as `round(bpm * 100)`,
   with `unit="0"`, matching what Rekordbox writes (survey).
-- A round-trip test parses the two smart lists Rekordbox made in the
-  fixture ("Dance BPM", "Deep House Tagged"), rebuilds them from
-  `SmartCondition`s, and checks that the XML is the same apart from
-  attribute order.
+- A round-trip test takes every condition of every smart list in the
+  fixture, describes it as a `SmartCondition` (`core/smart.describe`),
+  converts it back, and checks it equals what Rekordbox stored. A contract
+  test checks the operator table against pyrekordbox's `VALID_OPS`.
 
 `writes_prb.py` builds a `SmartList(logical_operator=1|2)` and calls
 `add_condition(prop, operator, value_left, value_right, unit)` for each
@@ -520,8 +522,18 @@ condition, then `create_smart_playlist(name, smart_list, parent)`. The plan
 for `create_smart` also runs `SmartList.filter_clause()` against the read
 handle, so the preview shows how many tracks match now. pyrekordbox's
 `filter_clause` raises `AttributeError` on `IN_LAST`/`NOT_IN_LAST`
-(survey), so for those the count is computed by `core/smart.py` over the
-index instead.
+(survey), so `reads.evaluate_smart` passes only the other conditions to
+`filter_clause`, evaluates each `IN_LAST`/`NOT_IN_LAST` itself (the date
+column read with SQL, compared in `core/smart.in_last`: on or after the
+cut-off day for `IN_LAST`, before it for `NOT_IN_LAST`, never for a
+missing date), and combines the sets with the list's AND/OR. Every
+smart-list read (search, counts, merge) uses it, so these lists no longer
+fail.
+
+`duplicate` copies a regular playlist's tracks in order, or a smart
+playlist's stored conditions unchanged. `merge` accepts regular and smart
+sources (smart members as they match now, sorted by artist and title)
+and refuses folders and repeated sources; the sources are not changed.
 
 ### 8.4 Apply and history
 
@@ -821,7 +833,7 @@ Every task ends with `make check` passing.
 | T10 | *Done 2026-12-07.* `find_compatible_tracks`, `order_tracks` | FR-15, 34 |
 | T11 | *Done 2026-12-08.* `prep-set` skill | FR-63 |
 | T12 | *Done 2026-12-08.* `plan_track_edit` for PRB fields (Colour, Remixer, OriginalArtist, Key) | FR-22, 24 |
-| T13 | Smart playlists, duplicate, merge | FR-33, 35 |
+| T13 | *Done 2026-12-08.* Smart playlists, duplicate, merge, and the `IN_LAST` workaround | FR-33, 35 |
 | T14 | `check_library`, `get_library_stats` + the `health-check` skill | FR-16, 40–42, 65 |
 | T15 | `plan_my_tags` (after Q-03) | FR-23 |
 | T16 | `plan_relink`, `plan_remove_tracks`, `plan_import`, plus `share/` file backup and restore (D-19) | FR-25, 43, 44, D-19 |
@@ -838,7 +850,7 @@ playlists** (T7–T11). **M3, full v1** (T12–T19).
 | --- | --- | --- |
 | Q-06 | Distribution: a plugin marketplace repo, or a GitHub install? | T19 |
 | Q-14 | Does `rekordboxAgent` write to `master.db` while the Rekordbox app is closed (cloud sync)? If it does, `apply_plan` must refuse while it runs, not just warn (D-22). | T7, by watching `local_usn` and file mtimes with only the agent running |
-| Q-15 | SmartList XML: `month` is confirmed for `IN_LAST`. Which other units exist (`day`? `week`? `year`?)? | T13: make a "last 7 days" smart list in Rekordbox and re-copy |
+| Q-15 | SmartList XML: `month` is confirmed for `IN_LAST`. Which other units exist (`day`? `week`? `year`?)? *T13 accepts `day` and `month` (what pyrekordbox evaluates), warning on `day`.* | Make a "last 7 days" smart list in Rekordbox and re-copy (needs the maintainer) |
 
 **Settled in v0.2:** Q-04 (BPM is ×100), Q-08 (*revised 2026-12-07:*
 `ScaleName` notation varies by library, so both are parsed), Q-09

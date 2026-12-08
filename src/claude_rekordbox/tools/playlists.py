@@ -52,7 +52,7 @@ def list_playlists(
             try:
                 count = sum(m in idx.by_id for m in smart_members(lib.db(), pid, pl.name))
             except PluginError:
-                count = None  # an IN_LAST list pyrekordbox cannot evaluate
+                count = None  # conditions that cannot be evaluated (e.g. an unknown unit)
         else:
             count = None
         nodes.append(

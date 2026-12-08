@@ -1,4 +1,4 @@
-"""Reads the index does not hold: smart-playlist members and per-track extras."""
+"""Reads the index does not hold: smart-playlist members, per-track extras, lookups."""
 
 from __future__ import annotations
 
@@ -6,24 +6,71 @@ from dataclasses import dataclass
 from datetime import date
 
 from pyrekordbox import Rekordbox6Database
+from pyrekordbox.db6.smartlist import SmartList
+from pyrekordbox.db6.tables import DjmdContent
 from sqlalchemy import text
 
-from claude_rekordbox.errors import ErrorCode, PluginError
+from claude_rekordbox.core import smart
+from claude_rekordbox.core.smart import Raw
+from claude_rekordbox.errors import PluginError
 from claude_rekordbox.library.index import parse_date
+
+
+def smart_conditions(db: Rekordbox6Database, playlist_id: str) -> tuple[int, list[Raw]]:
+    """A smart playlist's logical operator (1 all, 2 any) and its stored conditions."""
+    playlist = db.get_playlist(ID=playlist_id)
+    sl = SmartList()
+    sl.parse(playlist.SmartList)
+    return sl.logical_operator, [
+        Raw(str(c.property), int(c.operator), str(c.value_left), str(c.value_right), str(c.unit))
+        for c in sl.conditions
+    ]
+
+
+def _smart_list(logical: int, raws: list[Raw]) -> SmartList:
+    sl = SmartList(logical_operator=logical)
+    for r in raws:
+        sl.add_condition(r.property, r.operator, r.value_left, r.value_right, r.unit)
+    return sl
+
+
+def _in_last_ids(db: Rekordbox6Database, raw: Raw, today: date) -> set[str]:
+    column = smart.DATE_COLUMNS[raw.property]
+    rows = db.session.execute(text(f"SELECT ID, {column} FROM djmdContent"))
+    negate = raw.operator == smart.OPERATORS["not_in_last"]
+    n = int(raw.value_left)
+    return {str(i) for i, v in rows if smart.in_last(parse_date(v), today, n, raw.unit, negate)}
+
+
+def evaluate_smart(
+    db: Rekordbox6Database, logical: int, raws: list[Raw], today: date | None = None
+) -> frozenset[str]:
+    """Track IDs matching the conditions now (may include tombstones; callers intersect).
+
+    pyrekordbox's `filter_clause` handles every condition except IN_LAST and
+    NOT_IN_LAST, which crash on its string date columns (survey). Those are
+    evaluated here and combined with the rest by the list's AND/OR.
+    """
+    today = today or date.today()
+    dated = [r for r in raws if r.operator in smart.IN_LAST_OPS]
+    rest = [r for r in raws if r.operator not in smart.IN_LAST_OPS]
+    sets: list[set[str]] = []
+    if rest or not dated:
+        clause = _smart_list(logical, rest).filter_clause()
+        sets.append({str(r[0]) for r in db.query(DjmdContent.ID).filter(clause)})
+    sets += [_in_last_ids(db, r, today) for r in dated]
+    if logical == smart.LOGICAL_ANY:
+        return frozenset(set().union(*sets))
+    return frozenset(set.intersection(*sets))
 
 
 def smart_members(db: Rekordbox6Database, playlist_id: str, name: str) -> frozenset[str]:
     """Track IDs a smart playlist matches now (may include tombstones; callers intersect)."""
-    playlist = db.get_playlist(ID=playlist_id)
+    logical, raws = smart_conditions(db, playlist_id)
     try:
-        return frozenset(str(c.ID) for c in db.get_playlist_contents(playlist).all())
-    except AttributeError as exc:
-        # pyrekordbox 0.4.4 cannot evaluate IN_LAST on string date columns (survey).
-        raise PluginError(
-            ErrorCode.INVALID_INPUT,
-            f"smart playlist {name!r} uses an 'in the last' date condition, which cannot be "
-            "evaluated yet; search with added_after instead",
-        ) from exc
+        return evaluate_smart(db, logical, raws)
+    except PluginError as exc:
+        raise PluginError(exc.code, f"smart playlist {name!r}: {exc.message}") from exc
 
 
 @dataclass(frozen=True)

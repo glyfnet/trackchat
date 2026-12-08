@@ -257,7 +257,9 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
   `get_playlist_contents` for such a smart list. Seen on 3 of the
   maintainer's 61 smart lists (T2, 2026-12-07). Anything that previews or
   lists a smart playlist must catch this and evaluate date conditions
-  itself.
+  itself (done in `reads.evaluate_smart`, T13). pyrekordbox's own code
+  knows only the units `day` and `month` and raises `ValueError` on any
+  other.
 - **`myTag` values are the My Tag ID as a *signed* 32-bit integer.** Tag
   `3457673053` is written `ValueLeft="-837294243"` (`id - 2**32` when
   `id >= 2**31`). pyrekordbox converts it back when *reading*
