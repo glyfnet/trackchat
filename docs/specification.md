@@ -464,6 +464,7 @@ depth-limited too.
 | `check_gig_ready` | R | FR-80 | `{playlist, older_players?, min_bitrate=320, offset, limit}` → `{playlist, track_count, total_length_s, bpm_range, ready, totals, issues: [{position, track, format, bitrate, sample_rate, problems, blocking}], options}` | `core/gig.py`, `reads.cue_counts`, filesystem `stat` |
 | `list_history` | R | FR-81 | `{since?, until?, offset, limit≤200}` → `{total, offset, sessions: [{id, name, date, track_count}]}`, newest first; folders are left out | `reads.history_sessions` |
 | `get_history_tracks` | R | FR-81 | `{session (ID, exact name, or a date with one session), offset, limit}` → `{session, total, offset, tracks}` in play order | `reads.history_songs` |
+| `match_tracklist` | R | FR-82 | `{tracklist (up to 500 lines), offset, limit}` → `{total_lines, counts, owned_track_ids, missing_lines, lines: [{line_no, input, artist, title, status: owned\|maybe\|missing, matches: [{track, score}]}]}` | `core/tracklist.py` |
 | `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}`, at most 200 tracks → `{mode, ordered: [TrackSummary], transitions: [{from_id, to_id, key_relation, bpm_change_pct, clash}], clash_count, total_length_s}` | `core/ordering.py` |
 
 ### 8.2 Plans
@@ -623,6 +624,19 @@ warnings. An `m4a` file at 400 kbps or more is taken to be ALAC, since
 players: CDJs and XDJs before the CDJ-2000NXS2 and XDJ-1000MK2) come from
 Pioneer DJ's published specs and are **not verified on hardware**.
 
+### 9.6 Tracklist matching (`tracklist.py`, FR-82)
+
+Each line loses a leading number, time or bullet and a trailing `[Label]`,
+then splits on a spaced hyphen or dash (`Artist - Title`), or on ` by `
+(`Title by Artist`). With neither, the whole line is the title. Titles drop
+`(Original|Extended|Radio Mix|Edit)` and anything after `feat.`; artists
+split on `,`, `&`, `and`, `x`, `vs` and `/`. Candidates are tracks sharing a
+word with the line (an inverted index over title, artist and remixer words,
+rarest first, at most 300). The score is 0.6 × title similarity + 0.4 ×
+the best pairing of artists (difflib ratios); a line with no artist is
+compared with "artists title". Owned is 0.85 or more, maybe 0.6 or more.
+200 lines against 20,000 synthetic tracks took 0.9 s (T24).
+
 ## 10. Safety model (`safety/`)
 
 ### 10.1 Plan store
@@ -718,6 +732,7 @@ skill being followed (requirements §1.7).
 | `clean-tags` (FR-64) | `/trackchat:clean-tags [scope]` | Find common patterns (`(Original Mix)`, double spaces, trailing spaces, ALL CAPS, `feat.` variants, missing genre). Propose one `plan_track_edit` per pattern and apply each after confirmation. |
 | `health-check` (FR-65) | `/trackchat:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
 | `gig-ready` (FR-66, FR-80) | `/trackchat:gig-ready <playlist>` | Call `check_gig_ready` (asking about older players only if it matters), give the verdict, list blocking problems then grouped warnings, and offer fixes: relink, convert, remove a repeated entry; analysis and cues are fixed in Rekordbox. |
+| `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03) | `/trackchat:setup` | List the prerequisites the user installs (uv, Rekordbox, optional FFmpeg), check `uv --version`, run the manifest's command with `doctor` (which installs the dependencies), explain each report line, and say how to turn writes on without doing it (D-24). |
 
 The shared skill text says: always show the plan before applying; never
@@ -870,6 +885,7 @@ Every task ends with `make check` passing.
 | T21 | *Done 2026-12-08.* Rename everything to `trackchat` (D-25) | D-25 |
 | T22 | *Done 2026-12-08.* `check_gig_ready` and the `gig-ready` skill | FR-66, FR-80 |
 | T23 | *Done 2026-12-08.* Play history: `list_history`, `get_history_tracks`, and `played_since` / `not_played_since` in `TrackQuery` | FR-81 |
+| T24 | *Done 2026-12-08.* `match_tracklist` and the `tracklist` skill | FR-67, FR-82 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).

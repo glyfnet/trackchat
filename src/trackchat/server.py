@@ -24,6 +24,7 @@ from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from trackchat.models.query import TrackQuery
 from trackchat.models.status import LibraryStatus
 from trackchat.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
+from trackchat.models.tracklist import TracklistMatch
 from trackchat.runtime import Runtime
 from trackchat.tools import (
     collection,
@@ -38,6 +39,7 @@ from trackchat.tools import (
     search,
     sets,
 )
+from trackchat.tools import tracklist as tracklist_tool
 from trackchat.tools.status import library_status
 
 log = logging.getLogger("trackchat")
@@ -204,6 +206,18 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         from list_history, the session's exact name, or a date (YYYY-MM-DD) when only
         one session is on that day."""
         return await rt.run(history.get_history_tracks, rt, session, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def match_tracklist(
+        tracklist: str, offset: int = 0, limit: int | None = None
+    ) -> TracklistMatch:
+        """Match a pasted tracklist (one track per line, up to 500; "Artist - Title",
+        with or without numbers, times or [Label]) against the library, offline. Each
+        line is owned (score 0.85 or more), maybe (0.6 or more: confirm with the user)
+        or missing. owned_track_ids is ready for a playlist create; missing_lines is
+        the shopping list. lines pages the details with offset and limit."""
+        return await rt.run(tracklist_tool.match_tracklist, rt, tracklist, offset, limit)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
