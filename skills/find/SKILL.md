@@ -10,7 +10,8 @@ Turn the user's request into one `search_tracks` call, show what was
 searched for, and show the results. This skill only reads the library.
 
 Tools: `get_library_status`, `search_tracks`, `get_track`, `list_playlists`,
-`get_playlist_tracks` and `list_my_tags`.
+`get_playlist_tracks`, `list_my_tags`, `find_compatible_tracks` and
+`order_tracks`.
 
 ## Steps
 
@@ -51,7 +52,8 @@ names, use `list_my_tags`.
 | "including half or double time" | `bpm_include_half_double: true` |
 | "in A minor", "in 8A" | `keys: ["8A"]` (Camelot or classic both work) |
 | "in a key that mixes with 8A" | `compatible_with_key: "8A"` |
-| "mixes with <a track>" | Find the track first, then `compatible_with_key` = its key, and a BPM window of ±6% around its BPM |
+| "mixes with <a track>", "what goes after this" | Find the track first, then call `find_compatible_tracks` with its ID (other filters go in `extra`) |
+| "what order should I play these" | `order_tracks` with the IDs or the playlist; show each transition and point out the clashes |
 | "4 stars or more", "my best" | `rating_min: 4` |
 | "unrated" | `rating_max: 0` |
 | "coloured red", "the blue ones" (track colour) | `colours: ["Red"]` (Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple) |

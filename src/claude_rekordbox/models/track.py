@@ -62,3 +62,44 @@ class TrackPage(BaseModel):
     #: The filters that were set, as the server understood them (keys in Camelot,
     #: the limit actually applied). Show this to the user (FR-11).
     query_echo: dict[str, Any]
+
+
+class CompatibleTrack(TrackSummary):
+    key_relation: str  # same, +1, -1, relative, or unknown (the seed has no key)
+    bpm_change_pct: float  # from the seed's BPM to this one (after half/double)
+
+
+class CompatiblePage(BaseModel):
+    """find_compatible_tracks (FR-15): closest matches first unless `extra.sort` is set."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seed: TrackSummary
+    bpm_range: tuple[float, float]
+    keys: list[str]  # Camelot keys that mix with the seed; empty when it has no key
+    total: int
+    offset: int
+    tracks: list[CompatibleTrack]
+    warnings: list[str] = []
+
+
+class TransitionView(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_id: str
+    to_id: str
+    key_relation: str  # same, +1, -1, relative, clash, or unknown (a key is missing)
+    bpm_change_pct: float | None
+    clash: bool  # keys don't mix, BPM change is over tolerance, or a value is missing
+
+
+class OrderedSet(BaseModel):
+    """order_tracks (FR-34)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: str
+    ordered: list[TrackSummary]
+    transitions: list[TransitionView]
+    clash_count: int
+    total_length_s: int
