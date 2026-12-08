@@ -819,7 +819,7 @@ Every task ends with `make check` passing.
 | T8 | *Done 2026-12-07.* `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
 | T9 | *Done 2026-12-07.* `plan_playlist_change`: create, create_folder, add, remove (own implementation, D-16), reorder, rename, move, delete (folder guard) + the `playlist` skill | FR-30–32, 62, D-16 |
 | T10 | *Done 2026-12-07.* `find_compatible_tracks`, `order_tracks` | FR-15, 34 |
-| T11 | `prep-set` skill | FR-63 |
+| T11 | *Done 2026-12-08.* `prep-set` skill | FR-63 |
 | T12 | `plan_track_edit` for PRB fields (Colour, Remixer, OriginalArtist, Key) | FR-22, 24 |
 | T13 | Smart playlists, duplicate, merge | FR-33, 35 |
 | T14 | `check_library`, `get_library_stats` + the `health-check` skill | FR-16, 40–42, 65 |
