@@ -56,6 +56,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-20 | **MCP SDK: `mcp==2.3.0`, `MCPServer` API.** Each tool returns a Pydantic model (structured output). Each anticipated error is raised as `ToolError` whose message starts with the stable code (`"PLAN_STALE: …"`). Each tool declares `ToolAnnotations`: `readOnlyHint=True` for R and P tools, and `destructiveHint=True` only on `apply_plan`. | Any exception other than `ToolError` reaches the model only as "Error executing tool", which would hide the error codes the skills depend on. The annotations let Claude Code's permission UI tell reads apart from the one writing tool. |
 | D-21 | **Ship a guard hook.** The plugin's `hooks/hooks.json` adds a `PreToolUse` hook on `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` that blocks changes to the plugin's data folder (config, backups, change log) and to `master.db*`/`masterPlaylists6.xml` in the Rekordbox folder (default locations plus `db_path`). It runs with `uv run --no-project python`, since `python3` is not reliably on PATH on Windows and uv is already required. | `writes_enabled` lives in a file that Claude's own file tools could otherwise change. The hook makes "only the user enables writes" (FR-03) hold in practice. It is a best-effort guard; Bash matching can't be complete. |
 | D-22 | **Treat `rekordboxAgent` as a warning, not a blocker.** `get_library_status` reports whether `rekordboxAgent` is running. `apply_plan` adds a warning to the plan but doesn't refuse. | pyrekordbox's process check doesn't match it (exact name match). Whether the agent writes to `master.db` while Rekordbox is closed is unknown (Q-14). |
+| D-24 | **Setup is a skill plus a check command, not an install hook** (T20). Plugins have no install step, and the `Setup` hook event only fires with `--init`. So: (a) the server's own `uv run --frozen --no-dev` command installs the dependencies on first start, without dev tools; (b) `/rekordbox:setup` lists what the user installs themselves (uv, Rekordbox, optional FFmpeg) and runs that same command with `claude-rekordbox doctor`, which reads the config, opens the library read-only and prints OK/WARN/FAIL lines; (c) a `SessionStart` hook (`hooks/check_uv.sh`, plain sh with no uv or Python) shows a `systemMessage` with install commands when uv is missing. The doctor never writes, and the skill never turns writes on (FR-03). | Without uv the MCP server just fails to start, with an error that doesn't say what to install. A unit test keeps the skill's command equal to the manifest's. |
 | D-23 | **The plugin is named `rekordbox`** (settles Q-11, maintainer's decision 2026-12-07). Commands read `/rekordbox:find` and so on. The Python package and the repo stay `claude-rekordbox` / `claude_rekordbox`. | The clearest name for users. "Rekordbox" is an AlphaTheta trademark, and the maintainer accepted that risk. The README and `plugin.json` description say the plugin is unaffiliated, and nothing uses AlphaTheta logos or branding. Revisit if AlphaTheta objects or a marketplace rejects the name. |
 
 ## 3. Architecture
@@ -96,13 +97,15 @@ Rules:
 
 ```text
 .claude-plugin/plugin.json      # name "rekordbox" (D-23), mcpServers → stdio
-hooks/hooks.json                # PreToolUse guard (D-21)
-hooks/guard.py                  # stdlib only; runs with the system python3
+hooks/hooks.json                # SessionStart uv check (D-24), PreToolUse guard (D-21)
+hooks/guard.py                  # stdlib only; runs with `uv run --no-project python`
+hooks/check_uv.sh               # plain sh: warns when uv is missing (D-24)
 skills/
   find/SKILL.md  edit/SKILL.md  playlist/SKILL.md
   prep-set/SKILL.md  clean-tags/SKILL.md  health-check/SKILL.md
+  setup/SKILL.md
 src/claude_rekordbox/
-  __main__.py  server.py  config.py  errors.py
+  __main__.py  server.py  config.py  errors.py  doctor.py
   models/      query.py track.py plan.py playlist.py smart.py status.py
   core/        filter.py keys.py ordering.py duplicates.py stats.py smart.py
   library/     session.py fingerprint.py index.py reads.py
@@ -133,7 +136,7 @@ pyproject.toml  uv.lock  .python-version (3.13)  Makefile  LICENSE (MIT)  README
   "mcpServers": {
     "rekordbox": {
       "command": "uv",
-      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "--quiet", "claude-rekordbox"],
+      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "--no-dev", "--quiet", "claude-rekordbox"],
       "env": {
         "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv"
       }
@@ -160,8 +163,9 @@ Notes (settles Q-12, see D-14):
   first start takes several seconds. No pre-warm hook is needed unless a
   user hits Claude Code's MCP startup timeout.
 - `uv` itself is a prerequisite and isn't installed by the plugin. If it
-  is missing, the MCP server fails to start and Claude Code shows the
-  error. The README covers installing it.
+  is missing, the MCP server fails to start; the `SessionStart` hook and
+  `/rekordbox:setup` say how to install it (D-24).
+- `--no-dev` keeps pytest, ruff and mypy out of users' venvs (T20).
 - A `userConfig` option could pass `db_path` through
   `${user_config.db_path}`. That is deferred: config.toml (§5) stays the
   single source, so the guard hook (D-21) has one file to protect.
@@ -695,6 +699,7 @@ skill being followed (requirements §1.7).
 | `prep-set` (FR-63) | `/rekordbox:prep-set <brief>` | Ask about length, BPM range, style, and where to save. Search, choose tracks to fill the length (summing `length_s`), run `order_tracks`, show transitions and clashes, then plan a playlist `create` and apply after confirmation. |
 | `clean-tags` (FR-64) | `/rekordbox:clean-tags [scope]` | Find common patterns (`(Original Mix)`, double spaces, trailing spaces, ALL CAPS, `feat.` variants, missing genre). Propose one `plan_track_edit` per pattern and apply each after confirmation. |
 | `health-check` (FR-65) | `/rekordbox:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
+| `setup` (NFR-09, FR-01, FR-03) | `/rekordbox:setup` | List the prerequisites the user installs (uv, Rekordbox, optional FFmpeg), check `uv --version`, run the manifest's command with `doctor` (which installs the dependencies), explain each report line, and say how to turn writes on without doing it (D-24). |
 
 The shared skill text says: always show the plan before applying; never
 pass `confirm_count` without the user stating the number or clearly
@@ -842,6 +847,7 @@ Every task ends with `make check` passing.
 | T17 | *Done 2026-12-08.* `clean-tags` skill | FR-64 |
 | T18 | *Done 2026-12-08.* `plan_convert` (applying is tested only where FFmpeg is installed) | FR-45 |
 | T19 | *Done 2026-12-08.* Tool reference generation in CI (`scripts/gen_tool_reference.py --check` in CI and `make check`), install docs, release packaging (Q-06: the repo is its own marketplace), plugin icon (`scripts/make_icon.py`), CI actions off Node 20 | NFR-07, 09 |
+| T20 | *Done 2026-12-08.* Guided setup: `/rekordbox:setup` skill, `claude-rekordbox doctor`, `SessionStart` uv check, `--no-dev` in the manifest | NFR-09, D-24 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
