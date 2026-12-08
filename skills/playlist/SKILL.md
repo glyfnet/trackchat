@@ -1,10 +1,10 @@
 ---
 name: playlist
-description: Build and organise Rekordbox playlists by conversation, such as "make a playlist of my 124 BPM techno in the Gigs folder", "add these to Warmup", "move Peak Time to the top" or "delete the Old folder". Always previews first and writes only after the user agrees. Use when the user asks to create, fill, reorder, rename, move or delete playlists or folders in Rekordbox.
+description: Build and organise Rekordbox playlists by conversation, such as "make a playlist of my 124 BPM techno in the Gigs folder", "add these to Warmup", "make a smart playlist of everything added this month", "merge these two playlists" or "delete the Old folder". Always previews first and writes only after the user agrees. Use when the user asks to create, fill, reorder, rename, move or delete playlists or folders in Rekordbox.
 argument-hint: <what to do with which playlist>
 ---
 
-# Playlists (FR-62)
+# Playlists (FR-62, FR-30 to FR-35)
 
 Every change is two steps: `plan_playlist_change` returns a preview and a
 token, the user agrees, then `apply_plan(token)` writes it.
@@ -40,6 +40,22 @@ Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
      (omit `new_parent_path` to reorder within the same folder; moving
      to the top level is not supported, so say so if asked)
    - `{"action": "delete", "playlist": "..."}`
+   - `{"action": "duplicate", "playlist": "...", "new_name": "...", "parent_path": "..."}`
+   - `{"action": "merge", "sources": ["A", "B"], "target_name": "...", "parent_path": "..."}`
+     (tracks in both are added once, first-seen order; sources unchanged)
+   - `{"action": "create_smart", "name": "...", "parent_path": "...", "match": "all",
+     "conditions": [{"property": "bpm", "operator": "in_range", "value": 120, "value2": 124},
+     {"property": "myTag", "operator": "contains", "value": "Warmup"},
+     {"property": "stockDate", "operator": "in_last", "value": 3, "unit": "month"}]}`.
+     Properties: artist, album, albumArtist, originalArtist, bpm, grouping
+     (colour name), comments, producer, stockDate (date added),
+     dateCreated, dateReleased, counter (play count), fileName, genre, key,
+     label, myTag (a My Tag name), rating, remixedBy, duration (seconds),
+     name (title), year. Text takes equal, not_equal, contains,
+     not_contains, starts_with, ends_with; numbers and dates take equal,
+     not_equal, greater, less, in_range; dates also in_last and
+     not_in_last with a unit of day or month. The plan says how many
+     tracks match now.
 5. **Show the plan**: the `summary`, the `changes` (for a delete, every
    playlist inside the folder and its track count), every `warning`, and
    the `skipped` tracks with the reason.
@@ -58,8 +74,8 @@ Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
   Tell the user what is inside it (use `list_playlists` with
   `under_path`), and only after they agree plan again with
   `"recursive": true`.
-- Smart playlists can be renamed, moved and deleted, but not filled: their
-  contents come from their rules.
+- Smart playlists can be renamed, moved, duplicated and deleted, but not
+  filled: their contents come from their rules.
 
 ## Errors
 

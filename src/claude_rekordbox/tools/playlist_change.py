@@ -10,17 +10,31 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
+from claude_rekordbox.core import smart
+from claude_rekordbox.core.filter import sort_tracks
+from claude_rekordbox.core.keys import parse_key
 from claude_rekordbox.core.playlists import descendants, resolve_playlist
-from claude_rekordbox.core.track import PlaylistInfo
+from claude_rekordbox.core.track import PlaylistInfo, normalise
 from claude_rekordbox.errors import ErrorCode, PluginError
 from claude_rekordbox.library import writes_prb
 from claude_rekordbox.library.index import LibraryIndex
+from claude_rekordbox.library.reads import (
+    colour_rows,
+    evaluate_smart,
+    key_rows,
+    my_tag_rows,
+    smart_conditions,
+)
+from claude_rekordbox.library.session import Library
 from claude_rekordbox.models.plan import Change, Plan, Skip
 from claude_rekordbox.models.playlist import (
     AddTracks,
     CreateFolder,
     CreatePlaylist,
+    CreateSmart,
     Delete,
+    Duplicate,
+    Merge,
     Move,
     PlaylistAction,
     RemoveTracks,
@@ -64,9 +78,167 @@ def _track_changes(idx: LibraryIndex, path: str, ids: list[str], verb: str) -> l
     ]
 
 
-def _plan(
-    action: PlaylistAction, idx: LibraryIndex
-) -> tuple[str, list[Change], int, Run, list[Skip], list[str]]:
+Planned = tuple[str, list[Change], int, Run, list[Skip], list[str]]
+
+
+def smart_lookups(lib: Library) -> smart.Lookups:
+    db = lib.db()
+    tags = [r for r in my_tag_rows(db) if not r.is_section]
+    colours = colour_rows(db)
+    keys = key_rows(db)
+
+    def spelling(value: str) -> str | None:
+        key = parse_key(value)
+        same = [r for r in keys if key is not None and parse_key(r.name) == key]
+        best = max(same, key=lambda r: (r.uses, r.id), default=None)
+        return best.name if best else None
+
+    return smart.Lookups(
+        my_tag_ids={normalise(r.name): r.id for r in tags},
+        my_tag_names={r.id: r.name for r in tags},
+        colour_ids={normalise(r.name): r.id for r in colours},
+        colour_names={r.id: r.name for r in colours},
+        key_spelling=spelling,
+    )
+
+
+def _text(c: dict[str, str]) -> str:
+    out = f"{c['property']} {c['operator']} {c['value']}"
+    if "value2" in c:
+        out += f" to {c['value2']}"
+    if "unit" in c:
+        out += f" {c['unit']}(s)"
+    return out
+
+
+def _where(idx: LibraryIndex, parent: PlaylistInfo | None, name: str) -> tuple[str, list[str]]:
+    """The new item's path, and a warning if its folder already has that name."""
+    siblings = idx.children.get(parent.id if parent else "root", [])
+    path = f"{idx.paths[parent.id]}/{name}" if parent else name
+    dup = any(idx.playlists[s].name == name for s in siblings)
+    where = idx.paths[parent.id] if parent else "the top level"
+    return path, [f"{where} already has an item named {name!r}."] if dup else []
+
+
+def _members_in_order(lib: Library, idx: LibraryIndex, pl: PlaylistInfo) -> list[str]:
+    if pl.kind == "playlist":
+        return list(idx.playlist_tracks.get(pl.id, []))
+    logical, raws = smart_conditions(lib.db(), pl.id)
+    hits = [idx.by_id[t] for t in evaluate_smart(lib.db(), logical, raws) if t in idx.by_id]
+    return [t.id for t in sort_tracks(hits, [])]
+
+
+def _plan_more(action: PlaylistAction, idx: LibraryIndex, lib: Library) -> Planned | None:
+    """create_smart, duplicate and merge (FR-33, FR-35); None for the other actions."""
+    if isinstance(action, CreateSmart):
+        parent = _folder(idx, action.parent_path)
+        path, warnings = _where(idx, parent, action.name)
+        lk = smart_lookups(lib)
+        raws = [
+            smart.to_raw(
+                c.property,
+                c.operator,
+                str(c.value),
+                None if c.value2 is None else str(c.value2),
+                c.unit,
+                lk,
+                normalise,
+            )
+            for c in action.conditions
+        ]
+        logical = smart.LOGICAL_ALL if action.match == "all" else smart.LOGICAL_ANY
+        matches = sum(t in idx.by_id for t in evaluate_smart(lib.db(), logical, raws))
+        if any(r.unit == "day" for r in raws):
+            warnings.append(
+                "Rekordbox is only confirmed to write 'in the last' in months; check the "
+                "playlist in Rekordbox after applying."
+            )
+        changes = [
+            Change(
+                label=path, field="smart playlist", after=f"created, matches {matches} tracks now"
+            )
+        ]
+        changes += [
+            Change(label=path, field="condition", after=_text(smart.describe(r, lk))) for r in raws
+        ]
+        parent_id = parent.id if parent else None
+        return (
+            f"Create smart playlist {path!r} ({action.match} of {len(raws)} condition(s)), "
+            f"matching {matches} track(s) now",
+            changes,
+            1,
+            lambda db: Outcome(writes_prb.create_smart(db, action.name, parent_id, logical, raws)),
+            [],
+            warnings,
+        )
+
+    if isinstance(action, Duplicate):
+        src = _target(idx, action.playlist, "playlist", "smart")
+        if action.parent_path is not None:
+            parent = _folder(idx, action.parent_path)
+        else:
+            parent = idx.playlists.get(src.parent_id)
+        parent_id = parent.id if parent else None
+        path, warnings = _where(idx, parent, action.new_name)
+        if src.kind == "smart":
+            logical, raws = smart_conditions(lib.db(), src.id)
+            return (
+                f"Duplicate smart playlist {idx.paths[src.id]!r} as {path!r}",
+                [Change(label=path, field="smart playlist", after=f"copy of {idx.paths[src.id]}")],
+                1,
+                lambda db: Outcome(
+                    writes_prb.create_smart(db, action.new_name, parent_id, logical, raws)
+                ),
+                [],
+                warnings,
+            )
+        ids = _members_in_order(lib, idx, src)
+        changes = [Change(label=path, field="playlist", after=f"copy of {idx.paths[src.id]}")]
+        changes += _track_changes(idx, path, ids, "add to")
+        return (
+            f"Duplicate {idx.paths[src.id]!r} as {path!r} with {len(ids)} track(s)",
+            changes,
+            len(ids),
+            lambda db: Outcome(writes_prb.create_playlist(db, action.new_name, parent_id, ids)),
+            [],
+            warnings,
+        )
+
+    if isinstance(action, Merge):
+        sources = [_target(idx, ref, "playlist", "smart") for ref in action.sources]
+        if len({s.id for s in sources}) < len(sources):
+            raise PluginError(ErrorCode.INVALID_INPUT, "a playlist is listed twice in sources")
+        parent = _folder(idx, action.parent_path)
+        parent_id = parent.id if parent else None
+        path, warnings = _where(idx, parent, action.target_name)
+        seen: dict[str, None] = {}
+        total = 0
+        for src in sources:
+            members = _members_in_order(lib, idx, src)
+            total += len(members)
+            seen.update(dict.fromkeys(members))
+        ids = list(seen)
+        if any(s.kind == "smart" for s in sources):
+            warnings.append(
+                "Smart playlist members are added as they match now, sorted by artist and title; "
+                "the new playlist is a normal one and won't update."
+            )
+        warnings.append("The source playlists are left as they are.")
+        changes = [Change(label=path, field="playlist", after="created")]
+        changes += _track_changes(idx, path, ids, "add to")
+        return (
+            f"Merge {len(sources)} playlists into {path!r}: {len(ids)} track(s) "
+            f"({total - len(ids)} duplicate(s) left out)",
+            changes,
+            len(ids),
+            lambda db: Outcome(writes_prb.create_playlist(db, action.target_name, parent_id, ids)),
+            [],
+            warnings,
+        )
+    return None
+
+
+def _plan(action: PlaylistAction, idx: LibraryIndex) -> Planned:
     """Returns summary, changes, affected count, executor, skips, warnings."""
     skips: list[Skip] = []
     warnings: list[str] = []
@@ -261,7 +433,8 @@ def plan_playlist_change(rt: Runtime, action: PlaylistAction) -> Plan:
     state = rt.load_config()
     lib = rt.library(state)
     idx = lib.index()
-    summary, changes, affected, run, skips, warnings = _plan(action, idx)
+    planned = _plan_more(action, idx, lib) or _plan(action, idx)
+    summary, changes, affected, run, skips, warnings = planned
     return register_plan(
         rt,
         lib,

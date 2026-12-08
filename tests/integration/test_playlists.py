@@ -91,7 +91,8 @@ def test_depth_paging_and_under_path(rt: Runtime) -> None:
 def test_counting_smart_playlists(rt: Runtime, manifest: dict[str, Any]) -> None:
     counted = {p.id: p.count for p in list_playlists(rt, count_smart=True, limit=500).playlists}
     for pid, info in manifest["smart_playlists"].items():
-        if pid in counted:
+        # None: an IN_LAST list, whose members change with the date (test_search checks it).
+        if pid in counted and info["matches_in_fixture"] is not None:
             assert counted[pid] == info["matches_in_fixture"]
 
 

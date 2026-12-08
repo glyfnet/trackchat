@@ -205,9 +205,11 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         (playlist, track_ids, position), remove_tracks (playlist, track_ids; the tracks
         stay in the collection), reorder (playlist, ordered_track_ids: every track now
         in it), rename (playlist, new_name), move (playlist, new_parent_path, position),
-        delete (playlist, recursive: needed for a folder that is not empty). Playlists
-        are given as "Folder/Name" paths, unique names or IDs. Show the plan to the user,
-        then apply_plan."""
+        delete (playlist, recursive: needed for a folder that is not empty),
+        create_smart (name, parent_path, match: all|any, conditions), duplicate (playlist,
+        new_name, parent_path) and merge (sources, target_name, parent_path; duplicates
+        left out). Playlists are given as "Folder/Name" paths, unique names or IDs.
+        Show the plan to the user, then apply_plan."""
         return await rt.run(playlist_change.plan_playlist_change, rt, action)
 
     @server.tool(annotations=WRITES)

@@ -14,7 +14,9 @@ from typing import Any
 
 from pyrekordbox import Rekordbox6Database
 from pyrekordbox.db6 import tables
+from pyrekordbox.db6.smartlist import SmartList
 
+from claude_rekordbox.core.smart import Raw
 from claude_rekordbox.errors import ErrorCode, PluginError
 
 
@@ -146,3 +148,14 @@ def set_artists(db: Rekordbox6Database, column: str, names: dict[str, str | None
         setattr(content, column, _artist_id(db, name, cache) if name else None)
         content.updated_at = now
     return len(names)
+
+
+def create_smart(
+    db: Rekordbox6Database, name: str, parent_id: str | None, logical: int, raws: list[Raw]
+) -> int:
+    """A smart playlist from stored-form conditions (core/smart.py converted them)."""
+    sl = SmartList(logical_operator=logical)
+    for r in raws:
+        sl.add_condition(r.property, r.operator, r.value_left, r.value_right, r.unit)
+    db.create_smart_playlist(name, sl, parent=parent_id)
+    return 1

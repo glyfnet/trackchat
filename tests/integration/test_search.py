@@ -7,8 +7,10 @@ time; nothing from the library is written into this file (FR-72).
 from __future__ import annotations
 
 import asyncio
+import re
 import sqlite3
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,7 @@ from mcp import Client
 from pyrekordbox.db6.registry import RekordboxAgentRegistry
 
 from claude_rekordbox.core.keys import parse_key
+from claude_rekordbox.core.smart import months_ago
 from claude_rekordbox.errors import ErrorCode, PluginError
 from claude_rekordbox.library import processes
 from claude_rekordbox.models.query import TrackQuery
@@ -112,16 +115,28 @@ def test_smart_playlists_as_filters(rt: Runtime, manifest: dict[str, Any]) -> No
     assert checked >= 2
 
 
-def test_in_last_smart_playlist_is_a_clear_error(rt: Runtime, conn: sqlite3.Connection) -> None:
-    row = conn.execute(
-        "SELECT ID FROM djmdPlaylist WHERE Attribute = 4 "
-        'AND SmartList LIKE \'%Operator="6"%PropertyName="stockDate"%\''
-    ).fetchone()
-    if row is None:
+def test_in_last_smart_playlists_are_evaluated(rt: Runtime, conn: sqlite3.Connection) -> None:
+    """pyrekordbox crashes on IN_LAST (survey); the plugin evaluates those conditions itself."""
+    rows = conn.execute(
+        "SELECT ID, SmartList FROM djmdPlaylist WHERE Attribute = 4 AND rb_local_deleted = 0 "
+        "AND SmartList LIKE '%Operator=\"6\"%'"
+    ).fetchall()
+    if not rows:
         pytest.skip("fixture has no IN_LAST smart playlist")
-    with pytest.raises(PluginError) as info:
-        search_tracks(rt, TrackQuery(in_playlists=[str(row[0])]))
-    assert info.value.code is ErrorCode.INVALID_INPUT
+    live = {
+        str(r[0]): r[1]
+        for r in conn.execute("SELECT ID, StockDate FROM djmdContent WHERE rb_local_deleted = 0")
+    }
+    for pid, xml in rows:
+        found = all_ids(rt, TrackQuery(in_playlists=[str(pid)], limit=200))
+        assert set(found) <= set(live)
+        conds = re.findall(r"<CONDITION [^>]*>", xml)
+        m = re.search(r'ValueLeft="(\d+)"', conds[0])
+        if len(conds) == 1 and 'PropertyName="stockDate"' in conds[0] and "month" in conds[0]:
+            assert m
+            cutoff = months_ago(date.today(), int(m.group(1)))
+            expected = {t for t, d in live.items() if d and date.fromisoformat(d[:10]) >= cutoff}
+            assert set(found) == expected
 
 
 def test_regular_playlist_filter(rt: Runtime, conn: sqlite3.Connection) -> None:
