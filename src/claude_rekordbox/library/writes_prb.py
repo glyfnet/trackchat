@@ -1,0 +1,106 @@
+"""Writes through pyrekordbox directly (spec §6.4).
+
+Every function here only changes the session: `execute()` commits once
+for the whole plan with `db.commit()` (which also saves
+masterPlaylists6.xml) and rolls back on error (D-16). Nothing here calls a
+pyrekordbox function that commits internally.
+"""
+
+from __future__ import annotations
+
+import datetime
+from collections import defaultdict
+from typing import Any
+
+from pyrekordbox import Rekordbox6Database
+from pyrekordbox.db6 import tables
+
+from claude_rekordbox.errors import ErrorCode, PluginError
+
+
+def _playlist(db: Rekordbox6Database, pid: str) -> Any:
+    pl = db.get_playlist(ID=pid)
+    if pl is None:
+        raise PluginError(ErrorCode.NOT_FOUND, f"playlist {pid} no longer exists")
+    return pl
+
+
+def _songs(db: Rekordbox6Database, pid: str) -> list[Any]:
+    return list(
+        db.query(tables.DjmdSongPlaylist)
+        .filter(tables.DjmdSongPlaylist.PlaylistID == pid)
+        .order_by(tables.DjmdSongPlaylist.TrackNo)
+    )
+
+
+def _renumber(db: Rekordbox6Database, songs: list[Any]) -> None:
+    """Set TrackNo to 1..n in the given order, like pyrekordbox's own moves."""
+    now = datetime.datetime.now()
+    moved = []
+    with db.registry.disabled():
+        for i, song in enumerate(songs, start=1):
+            if song.TrackNo != i:
+                song.TrackNo = i
+                song.updated_at = now
+                moved.append(song)
+    if moved:
+        db.registry.on_move(moved)
+
+
+def create_playlist(
+    db: Rekordbox6Database, name: str, parent_id: str | None, track_ids: list[str]
+) -> int:
+    pl = db.create_playlist(name, parent=parent_id)
+    for tid in track_ids:
+        db.add_to_playlist(pl, tid)
+    return max(1, len(track_ids))
+
+
+def create_folder(db: Rekordbox6Database, name: str, parent_id: str | None) -> int:
+    db.create_playlist_folder(name, parent=parent_id)
+    return 1
+
+
+def add_tracks(db: Rekordbox6Database, pid: str, track_ids: list[str], position: int | None) -> int:
+    pl = _playlist(db, pid)
+    for i, tid in enumerate(track_ids):
+        db.add_to_playlist(pl, tid, track_no=None if position is None else position + i)
+    return len(track_ids)
+
+
+def remove_tracks(db: Rekordbox6Database, pid: str, track_ids: list[str]) -> int:
+    """Our own removal (spec §6.4 rule 1): delete the rows, then renumber, no commit."""
+    remove = set(track_ids)
+    keep, removed = [], 0
+    for song in _songs(db, pid):
+        if str(song.ContentID) in remove:
+            db.delete(song)
+            removed += 1
+        else:
+            keep.append(song)
+    _renumber(db, keep)
+    return removed
+
+
+def reorder(db: Rekordbox6Database, pid: str, ordered_track_ids: list[str]) -> int:
+    by_track: dict[str, list[Any]] = defaultdict(list)
+    for song in _songs(db, pid):
+        by_track[str(song.ContentID)].append(song)
+    ordered = [by_track[tid].pop(0) for tid in ordered_track_ids]
+    _renumber(db, ordered)
+    return len(ordered)
+
+
+def rename(db: Rekordbox6Database, pid: str, new_name: str) -> int:
+    db.rename_playlist(_playlist(db, pid), new_name)
+    return 1
+
+
+def move(db: Rekordbox6Database, pid: str, parent_id: str | None, position: int | None) -> int:
+    db.move_playlist(_playlist(db, pid), parent=parent_id, seq=position)
+    return 1
+
+
+def delete(db: Rekordbox6Database, pid: str) -> int:
+    db.delete_playlist(_playlist(db, pid))
+    return 1

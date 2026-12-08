@@ -218,6 +218,15 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
 - `delete_playlist` on a folder **deletes all descendants** with no prompt.
 - `_create_playlist` adds the row to `masterPlaylists6.xml` in memory. Only
   `db.commit()` saves it.
+- The XML stores playlists by hex ID (`Id="{int(id):X}"`), not by name.
+- `move_playlist(parent=None)` keeps the current parent, so it cannot move
+  a playlist to the top level (it looks up the parent with `ID=="root"`
+  and `Attribute 1`, which matches nothing). (T9, 2026-12-07)
+- `move_song_in_playlist` has two bugs: when the new position equals the
+  old one it returns with change tracking still disabled, and it appends
+  its `song` argument to the tracker instead of the row it looked up. This
+  project renumbers `TrackNo` itself (`writes_prb._renumber`) and calls
+  `registry.on_move` once. (T9, 2026-12-07)
 
 - `djmdCue.Kind`: `0` = memory cue, otherwise the hot cue number
   (pyrekordbox format docs). The maintainer's library uses 1, 2, 3, 5–9
