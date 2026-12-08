@@ -106,8 +106,11 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },
+    { name = "platformdirs" },
+    { name = "psutil" },
     { name = "pyrekordbox" },
     { name = "rekordbox-edit" },
+    { name = "sqlalchemy" },
 ]
 
 [package.dev-dependencies]
@@ -121,8 +124,11 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = "==2.3.0" },
+    { name = "platformdirs", specifier = ">=4,<5" },
+    { name = "psutil", specifier = ">=5,<8" },
     { name = "pyrekordbox", specifier = "==0.4.4" },
     { name = "rekordbox-edit", specifier = "==0.13.3" },
+    { name = "sqlalchemy", specifier = ">=2,<3" },
 ]
 
 [package.metadata.requires-dev]
@@ -1259,8 +1265,8 @@ name = "uvicorn"
 version = "0.56.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
-    { name = "h11" },
+    { name = "click", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
+    { name = "h11", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b5/ed/e5edf642fd8ce51f4695d71ce6ac8a3396bf04ddc0c58fa1e88979096117/uvicorn-0.56.0.tar.gz", hash = "sha256:060a22a20146effda0dc29a84b500504a5645f357b796f2e53c075b39c3ca440", size = 116944, upload-time = "2026-12-07T13:56:52.882Z" }
 wheels = [

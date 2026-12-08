@@ -15,6 +15,8 @@ from mcp.types import ToolAnnotations
 from claude_rekordbox import __version__
 from claude_rekordbox.errors import ErrorCode, PluginError
 from claude_rekordbox.models.status import LibraryStatus
+from claude_rekordbox.runtime import Runtime
+from claude_rekordbox.tools.status import library_status
 
 log = logging.getLogger("claude_rekordbox")
 
@@ -54,28 +56,15 @@ def tool_boundary(fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
     return wrapper
 
 
-def build_server() -> MCPServer:
+def build_server(runtime: Runtime | None = None) -> MCPServer:
+    rt = runtime if runtime is not None else Runtime()
     server = MCPServer(name="rekordbox", version=__version__, instructions=INSTRUCTIONS)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
     async def get_library_status() -> LibraryStatus:
         """Report the library path, whether Rekordbox is running, whether writes are
-        enabled, and track and playlist counts. Call this first."""
-        # T1 stub: constant output. T3 replaces it with the real adapter (FR-01 to FR-03).
-        return LibraryStatus(
-            mode="stub",
-            db_path=None,
-            rekordbox_running=False,
-            rekordbox_agent_running=False,
-            writes_enabled=False,
-            config_path=None,
-            db_version=None,
-            track_count=None,
-            playlist_count=None,
-            last_backup=None,
-            schema_issues=[],
-            server_version=__version__,
-        )
+        enabled (and how to enable them), and track and playlist counts. Call this first."""
+        return await rt.run(library_status, rt)
 
     return server

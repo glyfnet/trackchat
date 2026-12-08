@@ -14,6 +14,10 @@ dependencies = [
     "rekordbox-edit==0.13.3",
     "pyrekordbox==0.4.4",
     "mcp==2.3.0",
+    # Already required by rekordbox-edit / pyrekordbox; imported directly here.
+    "platformdirs>=4,<5",
+    "psutil>=5,<8",
+    "sqlalchemy>=2,<3",
 ]
 
 [project.scripts]
@@ -57,7 +61,7 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyrekordbox.*", "rekordbox_edit.*"]
+module = ["pyrekordbox.*", "rekordbox_edit.*", "psutil.*"]
 ignore_missing_imports = true
 
 # --- pytest -----------------------------------------------------------------

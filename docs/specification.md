@@ -183,7 +183,9 @@ approval.
 
 ## 5. Configuration
 
-`<user_data_dir>/claude-rekordbox/config.toml`. Every key is optional:
+`<user_data_dir>/claude-rekordbox/config.toml`. The environment variable
+`CLAUDE_REKORDBOX_DATA_DIR` moves the whole data folder (config, backups,
+change log); tests use it. Every key is optional:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -237,9 +239,14 @@ crash the server.
 - **Test override:** `open_library(path, unlock=False)` lets tests open the
   unencrypted fixture.
 - **Threading:** MCP tool handlers may run concurrently. Every library
-  call goes through one `asyncio.Lock` (or runs on one worker thread),
-  because a SQLAlchemy Session and pyrekordbox's tracker are not
-  thread-safe.
+  call runs on **one dedicated worker thread** (`Runtime.run`, a
+  single-worker executor), because a SQLAlchemy Session and pyrekordbox's
+  tracker are not thread-safe, and the SQLCipher connection should stay on
+  one thread.
+- **Fingerprint reads use Core SQL**, not `db.get_local_usn()`, which goes
+  through the ORM identity map and can return a stale count.
+- **Schema check** uses `PRAGMA table_info`, not SQLAlchemy reflection
+  (which warns about Rekordbox's column types).
 
 ### 6.2 Schema check (NFR-10)
 
@@ -428,7 +435,7 @@ depth-limited too.
 
 | Tool | R/P | FR | Input → Output | Backed by |
 | --- | --- | --- | --- | --- |
-| `get_library_status` | R | FR-01–03, NFR-10 | – → `{db_path, rekordbox_running, mode, writes_enabled, config_path, track_count, playlist_count, last_backup, schema_issues}` | PRB `get_rekordbox_pid`, adapter |
+| `get_library_status` | R | FR-01–03, NFR-10 | – → `{mode, db_path, rekordbox_running, rekordbox_agent_running, writes_enabled, config_path, config_problem, db_version, track_count, playlist_count, last_backup, schema_issues, hints, server_version}`. Counts are live rows only (no tombstones, specials or folders). `hints` are plain-language next steps. Never fails for a missing library: `mode` is `no_library` | PRB `get_rekordbox_pid`, psutil, adapter |
 | `search_tracks` | R | FR-10–12 | `TrackQuery` → `TrackPage` | index + `core/filter.py` |
 | `get_track` | R | FR-13 | `{track_id}` → `TrackDetail` | PRB reads |
 | `list_playlists` | R | FR-14 | `{under_path?, depth?}` → tree of `{id, path, kind: folder\|playlist\|smart, track_count}` | PRB `get_playlist` |
@@ -787,7 +794,7 @@ Every task ends with `make check` passing.
 | --- | --- | --- |
 | T1 | Scaffold: pyproject (pins, `.python-version`), Makefile, ruff/mypy/pytest config, `.claude-plugin/plugin.json` (D-14 env), MCP server stub on `MCPServer` with `get_library_status` returning a constant and the `ToolError` boundary (D-20), `check_no_tracked_db.py`, CI (unit tests only, macOS + Windows), LICENSE, CLAUDE.md. **Install the plugin locally from a marketplace folder and measure the cold and warm start times** | D-02, D-05, D-12–15, D-20, NFR-05, 06, 09 |
 | T2 | `make_fixture.py` + manifest + `make setup`. **Confirm the survey's values against the fixture** (BPM ×100, Rating 0–5, StockDate, key notation), record the My Tag row shapes for Q-03, and update §6.3. *Done 2026-12-07; found the soft-deleted rows and the `IN_LAST` crash (survey)* | FR-70–74 |
-| T3 | Adapter: session, fingerprint, schema check, config; full `get_library_status` | FR-01–03, NFR-10, D-11 |
+| T3 | Adapter: session, fingerprint, schema check, config; full `get_library_status`. *Done 2026-12-07: first call 0.14 s on the full encrypted copy* | FR-01–03, NFR-10, D-11 |
 | T4 | Index + `TrackQuery` + `core/filter.py` + `core/keys.py`; `search_tracks`, `get_track` | FR-10, 12, 13, NFR-03, 04 |
 | T5 | `find` skill | FR-11, FR-60 |
 | T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags` | FR-14 |
