@@ -15,6 +15,7 @@ dependencies = [
     "pyrekordbox==0.4.4",
     "mcp==2.3.0",
     # Already required by rekordbox-edit / pyrekordbox; imported directly here.
+    "filelock>=3,<4",
     "platformdirs>=4,<5",
     "psutil>=5,<8",
     "sqlalchemy>=2,<3",

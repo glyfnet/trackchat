@@ -105,6 +105,7 @@ name = "claude-rekordbox"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "filelock" },
     { name = "mcp" },
     { name = "platformdirs" },
     { name = "psutil" },
@@ -123,6 +124,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "filelock", specifier = ">=3,<4" },
     { name = "mcp", specifier = "==2.3.0" },
     { name = "platformdirs", specifier = ">=4,<5" },
     { name = "psutil", specifier = ">=5,<8" },

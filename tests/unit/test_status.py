@@ -62,7 +62,8 @@ def test_latest_backup_time(tmp_path: Path) -> None:
     assert latest_backup_time(tmp_path) is None
     for name, when in [("a", "2026-12-01T10:00:00+00:00"), ("b", "2026-12-03T10:00:00+00:00")]:
         (tmp_path / "backups" / name).mkdir(parents=True)
-        (tmp_path / "backups" / name / "backup.json").write_text(json.dumps({"created_at": when}))
+        meta = {"backup_id": name, "created_at": when, "reason": "r", "files": {}}
+        (tmp_path / "backups" / name / "backup.json").write_text(json.dumps(meta))
     (tmp_path / "backups" / "broken").mkdir()
     (tmp_path / "backups" / "broken" / "backup.json").write_text("{")
     latest = latest_backup_time(tmp_path)

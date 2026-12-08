@@ -42,7 +42,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-06 | **Search runs on an in-memory track index**, not on rekordbox-edit's `search`. The index is built with one joined pyrekordbox query and filtered by pure Python functions. | RBE filters lack BPM, key, rating, colour, My Tag, date and play count (FR-10). 20k rows fit easily in memory (NFR-03), and pure filters are unit-testable without a database. |
 | D-07 | **Writes target tracks by ID.** Plans pass `track_ids` to rekordbox-edit, never free-text filters. | What the user previewed is exactly what gets written (FR-50, FR-51). |
 | D-08 | **Plan, then apply.** Every write is two calls: `plan_*` returns a preview and a token, and `apply_plan(token)` executes it. Plans may be made in read-only mode, but cannot be applied. | Claude can't apply a change it hasn't shown. FR-03 is enforced at apply time. |
-| D-09 | **rekordbox-edit plans are replayed with its own `ops` argument.** We call `edit(db, req, dry_run=True)` to plan and `edit(db, req, ops=planned_ops)` to apply. The same applies to `import_tracks` and `remove`. | RBE then re-checks each op itself and reports `db_or_fs_changed` instead of writing stale data. |
+| D-09 | **rekordbox-edit plans are replayed with its own `ops` argument.** We call `edit(db, req, dry_run=True)` to plan and `edit(db, req, ops=planned_ops)` to apply. The same applies to `import_tracks` and `remove`. | RBE then re-checks each op itself and reports `db_or_fs_changed` for a row that is gone or a file check that now fails. *Contract test (T7):* it does **not** compare field values, so a value changed after planning would be overwritten; the plugin's fingerprint check (`PLAN_STALE`, §10.2 step 4) is the guard against that. |
 | D-10 | **A backup is the full library state that the plugin writes to:** `master.db`, `master.db-wal`, `master.db-shm` and `masterPlaylists6.xml`. | pyrekordbox updates `masterPlaylists6.xml` on playlist changes (`database.py`, `commit()`), so restoring the DB alone would leave the two out of sync. |
 | D-11 | **Per-user state goes in platformdirs folders** (`user_data_dir("claude-rekordbox")`). Config is TOML, read with stdlib `tomllib`. | platformdirs is already a rekordbox-edit dependency, so there's no new package. |
 | D-12 | **Stdout is reserved for MCP.** All logging goes to stderr and an optional debug log file. | The stdio transport breaks if anything else is printed. |
@@ -51,10 +51,10 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-15 | **The plugin's `name` must not start with `claude-`.** Claude Code rejects names starting with `claude-`, `anthropic-` or `cc-plugin-`. The repo can stay `claude-rekordbox`, but `plugin.json` uses `rekordbox` (D-23). | Validation error at install. |
 | D-16 | **PRB plans commit exactly once.** `writes_prb.py` never calls a pyrekordbox function that commits internally (`remove_from_playlist`, `update_content_path`, `update_content_filename` with `commit=True`). Playlist removal is done in the adapter: delete the `DjmdSongPlaylist` rows, then renumber `TrackNo`, all before one `db.commit()`. A contract test patches `commit` and fails if it is called more than once per plan. | Otherwise a failure halfway through a plan leaves a partly applied change in the DB, and the "rollback on error" promise in §10.2 does not hold. |
 | D-17 | **Isolate pyrekordbox's process-global change tracker.** The read handle never assigns to ORM attributes. Before a write handle executes, the adapter calls `RekordboxAgentRegistry.clear_buffer()`. After every apply it also clears `__update_history__`. | The tracker's buffer is a class attribute shared by every handle in the process (survey). Stale entries from earlier work would otherwise be stamped by the next `commit()`, and the history list grows without limit in a long-running server. |
-| D-18 | **PRB writes also take rekordbox-edit's lock.** PRB kinds run inside `rekordbox_edit.locking.database_lock(db.db_directory, "claude-rekordbox", timeout)`. RBE kinds don't take it again, because RBE's `writing()` takes it itself, and a second `FileLock` on the same path in one process could deadlock. | This shuts out a concurrent `rbe` CLI run as well as other plugin processes. |
+| D-18 | **Every apply also takes rekordbox-edit's lock**, `rekordbox_edit.locking.database_lock(db_dir, "claude-rekordbox", 5 s)`, around the backup and the write. *Revised in T7:* the lock is a filelock singleton and re-entrant within one process (its docstring says so), so RBE's own `writing()` can take it again inside without deadlock. | This shuts out a concurrent `rbe` CLI run during both the backup and the write. |
 | D-19 | **Backups include affected `share/` files.** For `remove`, `relink` and `convert` plans, the backup also copies each affected track's ANLZ directory (`get_anlz_dir`) and artwork files (`ImagePath`) under `<backup>/share/…`, keeping their relative paths. | RBE `remove` deletes those files, and `relink`/`convert` rewrite the path tag inside ANLZ files. Restoring only `master.db` would bring back rows whose analysis files are gone. |
 | D-20 | **MCP SDK: `mcp==2.3.0`, `MCPServer` API.** Each tool returns a Pydantic model (structured output). Each anticipated error is raised as `ToolError` whose message starts with the stable code (`"PLAN_STALE: …"`). Each tool declares `ToolAnnotations`: `readOnlyHint=True` for R and P tools, and `destructiveHint=True` only on `apply_plan`. | Any exception other than `ToolError` reaches the model only as "Error executing tool", which would hide the error codes the skills depend on. The annotations let Claude Code's permission UI tell reads apart from the one writing tool. |
-| D-21 | **Ship a guard hook.** The plugin's `hooks/hooks.json` adds a `PreToolUse` hook on `Edit\|Write\|MultiEdit\|Bash` that blocks changes to `config.toml`, `master.db*`, `masterPlaylists6.xml` and the backups folder. | `writes_enabled` lives in a file that Claude's own file tools could otherwise change. The hook makes "only the user enables writes" (FR-03) hold in practice. It is a best-effort guard; Bash matching can't be complete. |
+| D-21 | **Ship a guard hook.** The plugin's `hooks/hooks.json` adds a `PreToolUse` hook on `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` that blocks changes to the plugin's data folder (config, backups, change log) and to `master.db*`/`masterPlaylists6.xml` in the Rekordbox folder (default locations plus `db_path`). It runs with `uv run --no-project python`, since `python3` is not reliably on PATH on Windows and uv is already required. | `writes_enabled` lives in a file that Claude's own file tools could otherwise change. The hook makes "only the user enables writes" (FR-03) hold in practice. It is a best-effort guard; Bash matching can't be complete. |
 | D-22 | **Treat `rekordboxAgent` as a warning, not a blocker.** `get_library_status` reports whether `rekordboxAgent` is running. `apply_plan` adds a warning to the plan but doesn't refuse. | pyrekordbox's process check doesn't match it (exact name match). Whether the agent writes to `master.db` while Rekordbox is closed is unknown (Q-14). |
 | D-23 | **The plugin is named `rekordbox`** (settles Q-11, maintainer's decision 2026-12-07). Commands read `/rekordbox:find` and so on. The Python package and the repo stay `claude-rekordbox` / `claude_rekordbox`. | The clearest name for users. "Rekordbox" is an AlphaTheta trademark, and the maintainer accepted that risk. The README and `plugin.json` description say the plugin is unaffiliated, and nothing uses AlphaTheta logos or branding. Revisit if AlphaTheta objects or a marketplace rejects the name. |
 
@@ -607,8 +607,8 @@ index instead.
    `confirm_delete_files=true` (FR-43). Otherwise return
    `CONFIRMATION_REQUIRED`.
 6. Take the plugin write lock: `filelock` on `<data_dir>/write.lock`,
-   with a 5 s timeout (NFR-08), or return `LOCKED`. For PRB kinds, also
-   take RBE's `database_lock` (D-18). RBE kinds take it themselves.
+   with a 5 s timeout (NFR-08), then RBE's `database_lock` (D-18), or
+   return `LOCKED`.
 7. **Back up** the files listed in D-10, plus the `share/` files from D-19
    for remove, relink and convert, to
    `backups/<UTC timestamp>-<kind>/`, with a `backup.json` holding
@@ -769,9 +769,10 @@ differs from the survey shows up.
 upstream behaviour the design relies on. They fail loudly on a version
 bump:
 
-- RBE `edit`/`remove`/`import_tracks`/`convert` accept `dry_run=` and
-  `ops=`, and return `db_or_fs_changed` for an op whose row changed after
-  planning (D-09).
+- RBE `edit` accepts `dry_run=` and `ops=`, returns `db_or_fs_changed`
+  for an op whose row is gone, and does **not** detect a changed field
+  value (D-09). (`remove`/`import_tracks`/`convert` get the same checks
+  in T16 and T18.)
 - RBE writes advance `local_usn`, and `db.commit()` does too (fingerprint, §6.1).
 - `db.commit()` saves `masterPlaylists6.xml` after `create_playlist`.
 - No PRB plan calls `commit` more than once (D-16).
@@ -810,7 +811,7 @@ Every task ends with `make check` passing.
 | T4 | Index + `TrackQuery` + `core/filter.py` + `core/keys.py`; `search_tracks`, `get_track`. *Done 2026-12-07: index 0.195 s for 5,520 rows (2,721 live); searches 7–23 ms* | FR-10, 12, 13, NFR-03, 04 |
 | T5 | `find` skill. *Done 2026-12-07; `tests/unit/test_skills.py` checks every skill's frontmatter, FR IDs and that its required tools exist* | FR-11, FR-60 |
 | T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags`. *Done 2026-12-07* | FR-14 |
-| T7 | Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
+| T7 | *Done 2026-12-07.* Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
 | T8 | `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
 | T9 | `plan_playlist_change`: create, create_folder, add, remove (own implementation, D-16), reorder, rename, move, delete (folder guard) + the `playlist` skill | FR-30–32, 62, D-16 |
 | T10 | `find_compatible_tracks`, `order_tracks` | FR-15, 34 |

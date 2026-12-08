@@ -72,6 +72,23 @@ class Library:
     def override(self) -> Path | None:
         return self._override
 
+    @property
+    def unlock(self) -> bool:
+        return self._unlock
+
+    @property
+    def path(self) -> Path:
+        """The open master.db (opens the library if needed)."""
+        self.db()
+        assert self._path is not None
+        return self._path
+
+    def fingerprint(self) -> fp.Fingerprint:
+        """The current fingerprint, reopening the handle first if the library changed."""
+        self.db()
+        assert self._fingerprint is not None
+        return self._fingerprint
+
     def _open(self) -> None:
         path, tried = resolve_db_path(self._override)
         if path is None:
