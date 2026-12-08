@@ -22,6 +22,7 @@ from trackchat.models.health import LibraryCheck, LibraryStats
 from trackchat.models.history import HistoryList, HistoryTracks
 from trackchat.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
+from trackchat.models.quality import QualityCheck
 from trackchat.models.query import TrackQuery
 from trackchat.models.status import LibraryStatus
 from trackchat.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
@@ -37,6 +38,7 @@ from trackchat.tools import (
     my_tags,
     playlist_change,
     playlists,
+    quality,
     safety,
     search,
     sets,
@@ -237,6 +239,21 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
+    async def check_quality(
+        min_bitrate: int = 320,
+        scope: TrackQuery | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> QualityCheck:
+        """Find lossy tracks (MP3, AAC) below min_bitrate kbps, and for each any better
+        copy in the library: same artist and title, lossless or a higher bitrate, file
+        on disk. Tracks with a better copy come first. To use the better copy, plan a
+        playlist replace_track action (track_id: the low-bitrate copy, with_track_id:
+        the better one). scope narrows the check with search_tracks filters."""
+        return await rt.run(quality.check_quality, rt, min_bitrate, scope, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
     async def check_gig_ready(
         playlist: str,
         older_players: bool = False,
@@ -341,8 +358,10 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         in it), rename (playlist, new_name), move (playlist, new_parent_path, position),
         delete (playlist, recursive: needed for a folder that is not empty),
         create_smart (name, parent_path, match: all|any, conditions), duplicate (playlist,
-        new_name, parent_path) and merge (sources, target_name, parent_path; duplicates
-        left out). Playlists are given as "Folder/Name" paths, unique names or IDs.
+        new_name, parent_path), merge (sources, target_name, parent_path; duplicates
+        left out) and replace_track (track_id, with_track_id, playlists: default every
+        playlist with track_id; puts the other copy at the same position). Playlists
+        are given as "Folder/Name" paths, unique names or IDs.
         Show the plan to the user, then apply_plan."""
         return await rt.run(playlist_change.plan_playlist_change, rt, action)
 

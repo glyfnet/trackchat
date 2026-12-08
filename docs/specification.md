@@ -328,6 +328,10 @@ These rules apply to every write that doesn't go through rekordbox-edit:
    create), and the plan carries the re-analysis warning (FR-24).
    **Colour** is set only to an existing `DjmdColor` row, or `'0'` to
    clear it.
+7. **Swapping a copy in a playlist** (`replace_track`, T26) never edits a
+   `DjmdSongPlaylist` row's `ContentID`. It removes the old entry (rule 1)
+   and adds the new track with `add_to_playlist` at the old position, so
+   each row is one pyrekordbox already knows how to write.
 7. **New rows** get `ID = str(db.generate_unused_id(Table))` and
    `UUID = str(uuid4())`, are added with `db.add()` so the tracker sees
    them, and fill in the empty-value constants Rekordbox uses (survey)
@@ -466,6 +470,7 @@ depth-limited too.
 | `get_history_tracks` | R | FR-81 | `{session (ID, exact name, or a date with one session), offset, limit}` → `{session, total, offset, tracks}` in play order | `reads.history_songs` |
 | `match_tracklist` | R | FR-82 | `{tracklist (up to 500 lines), offset, limit}` → `{total_lines, counts, owned_track_ids, missing_lines, lines: [{line_no, input, artist, title, status: owned\|maybe\|missing, matches: [{track, score}]}]}` | `core/tracklist.py` |
 | `export_playlist` | R | FR-83 | `{playlist, format: m3u8\|csv\|setlist, with_paths=true}` → `{playlist, format, track_count, total_length_s, missing_files, suggested_filename, content}`. Writes nothing: Claude saves `content` with its own file tools | `core/export.py` |
+| `check_quality` | R | FR-84 | `{min_bitrate=320, scope?, offset, limit}` → `{checked_tracks, min_bitrate, low_quality, with_better_copy, in_playlists, tracks: [{track, format, bitrate, playlist_count, better_copies: [{id, format, bitrate, path}]}], scope_echo}`, fixable tracks first | `core/quality.py` |
 | `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}`, at most 200 tracks → `{mode, ordered: [TrackSummary], transitions: [{from_id, to_id, key_relation, bpm_change_pct, clash}], clash_count, total_length_s}` | `core/ordering.py` |
 
 ### 8.2 Plans
@@ -501,6 +506,7 @@ IDs at plan time and lists those IDs in the plan.
 | `delete` | `playlist` (a folder must be empty unless `recursive=true`; otherwise `CONFIRMATION_REQUIRED`, and the plan lists every descendant with its track count) | `delete_playlist` |
 | `duplicate` | `playlist, new_name` | create + add |
 | `merge` | `sources: [playlist], target_name` | create + add, removing duplicates and keeping first-seen order |
+| `replace_track` | `track_id, with_track_id, playlists?` (default: every regular playlist holding `track_id`) | per playlist, our removal of `track_id`, then `add_to_playlist(with_track_id, track_no=<its first position>)`; only the removal where `with_track_id` is already there (§6.4 rule 7, FR-84) |
 
 `SmartCondition = {property, operator, value, value2?, unit?}`.
 `property` and `operator` are the enums from `pyrekordbox.db6.smartlist`
@@ -648,6 +654,15 @@ line, then `N. <key> <bpm>  <artist> - <title>  (<m:ss>)`. A regular
 playlist keeps its order; a smart playlist is sorted by artist and title.
 At most 2,000 tracks. The tool returns the text, and Claude saves it, so
 `apply_plan` stays the only tool that writes.
+
+### 9.8 Quality audit (`quality.py`, FR-84)
+
+Low quality: MP3 or AAC (not ALAC, §9.5) with a known bitrate below
+`min_bitrate`. A better copy has the same `duplicate_key` (§9.4), a
+different ID, a file on disk, and is lossless (FLAC, WAV, AIFF, ALAC) or
+lossy at a higher bitrate. Copies sort lossless first, then by bitrate.
+The fix is a `replace_track` playlist plan per track; metadata stays with
+the old copy, which the plan says.
 
 ## 10. Safety model (`safety/`)
 
@@ -899,6 +914,7 @@ Every task ends with `make check` passing.
 | T23 | *Done 2026-12-08.* Play history: `list_history`, `get_history_tracks`, and `played_since` / `not_played_since` in `TrackQuery` | FR-81 |
 | T24 | *Done 2026-12-08.* `match_tracklist` and the `tracklist` skill | FR-67, FR-82 |
 | T25 | *Done 2026-12-08.* `export_playlist` (M3U8, CSV, setlist) and the playlist skill's export section | FR-83 |
+| T26 | *Done 2026-12-08.* `check_quality`, the `replace_track` playlist action, and the health-check skill's quality section | FR-84 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).

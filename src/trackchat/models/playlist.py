@@ -193,6 +193,15 @@ class Merge(_Action):
     parent_path: str | None = None
 
 
+class ReplaceTrack(_Action):
+    action: Literal["replace_track"]
+    track_id: str = Field(description="The copy to take out, e.g. a low-bitrate MP3")
+    with_track_id: str = Field(description="The copy to put in its place")
+    playlists: list[str] = Field(
+        default=[], description="Only these playlists; default: every playlist with track_id"
+    )
+
+
 PlaylistAction = Annotated[
     CreatePlaylist
     | CreateFolder
@@ -204,6 +213,7 @@ PlaylistAction = Annotated[
     | Move
     | Delete
     | Duplicate
-    | Merge,
+    | Merge
+    | ReplaceTrack,
     Field(discriminator="action"),
 ]

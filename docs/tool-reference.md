@@ -12,6 +12,7 @@ that token after the user agrees (spec §10).
 | [`apply_plan`](#apply_plan) | writes |
 | [`check_gig_ready`](#check_gig_ready) | read-only |
 | [`check_library`](#check_library) | read-only |
+| [`check_quality`](#check_quality) | read-only |
 | [`export_playlist`](#export_playlist) | read-only |
 | [`find_compatible_tracks`](#find_compatible_tracks) | read-only |
 | [`get_history_tracks`](#get_history_tracks) | read-only |
@@ -1309,6 +1310,750 @@ Output:
     "limit"
   ],
   "title": "LibraryCheck",
+  "type": "object"
+}
+```
+
+</details>
+
+## check_quality
+
+Find lossy tracks (MP3, AAC) below min_bitrate kbps, and for each any better copy in the library: same artist and title, lossless or a higher bitrate, file on disk. Tracks with a better copy come first. To use the better copy, plan a playlist replace_track action (track_id: the low-bitrate copy, with_track_id: the better one). scope narrows the check with search_tracks filters.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `min_bitrate` | integer |  | `320` |
+| `scope` | TrackQuery or null |  | `null` |
+| `offset` | integer |  | `0` |
+| `limit` | integer or null |  | `null` |
+
+Returns `QualityCheck`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "$defs": {
+    "SortSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "enum": [
+            "bpm",
+            "key",
+            "artist",
+            "title",
+            "added",
+            "rating",
+            "play_count",
+            "length"
+          ],
+          "title": "Key",
+          "type": "string"
+        },
+        "order": {
+          "default": "asc",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "title": "Order",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "SortSpec",
+      "type": "object"
+    },
+    "TrackQuery": {
+      "additionalProperties": false,
+      "description": "Search filters. Text matching ignores case and accents and matches substrings.",
+      "properties": {
+        "added_after": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive",
+          "title": "Added After"
+        },
+        "added_before": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive",
+          "title": "Added Before"
+        },
+        "album": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Album",
+          "type": "array"
+        },
+        "analysed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analysed"
+        },
+        "artist": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Artist",
+          "type": "array"
+        },
+        "bpm_include_half_double": {
+          "default": false,
+          "description": "Also match half and double the BPM range",
+          "title": "Bpm Include Half Double",
+          "type": "boolean"
+        },
+        "bpm_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm Max"
+        },
+        "bpm_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm Min"
+        },
+        "colours": {
+          "default": [],
+          "description": "Colour names, e.g. Red, Aqua",
+          "items": {
+            "type": "string"
+          },
+          "title": "Colours",
+          "type": "array"
+        },
+        "comment": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Comment",
+          "type": "array"
+        },
+        "compatible_with_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only keys that mix with this one (same, +/-1, relative)",
+          "title": "Compatible With Key"
+        },
+        "exclude_track_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude Track Ids",
+          "type": "array"
+        },
+        "formats": {
+          "default": [],
+          "items": {
+            "enum": [
+              "mp3",
+              "mp4",
+              "m4a",
+              "flac",
+              "wav",
+              "aiff",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+        },
+        "genre": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Genre",
+          "type": "array"
+        },
+        "in_playlists": {
+          "default": [],
+          "description": "Playlist path \"Folder/Sub/Name\" or a unique playlist name",
+          "items": {
+            "type": "string"
+          },
+          "title": "In Playlists",
+          "type": "array"
+        },
+        "keys": {
+          "default": [],
+          "description": "Camelot (8A) or classic (Am, A minor, G#m, Abm) keys",
+          "items": {
+            "type": "string"
+          },
+          "title": "Keys",
+          "type": "array"
+        },
+        "label": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Label",
+          "type": "array"
+        },
+        "length_max_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Max S"
+        },
+        "length_min_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Min S"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "At most page_size (default 50)",
+          "title": "Limit"
+        },
+        "my_tags_all": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags All",
+          "type": "array"
+        },
+        "my_tags_any": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags Any",
+          "type": "array"
+        },
+        "my_tags_none": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags None",
+          "type": "array"
+        },
+        "not_in_any_playlist": {
+          "default": false,
+          "title": "Not In Any Playlist",
+          "type": "boolean"
+        },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
+        "offset": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "play_count_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "0 means never played",
+          "title": "Play Count Max"
+        },
+        "play_count_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
+        },
+        "rating_max": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating Max"
+        },
+        "rating_min": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating Min"
+        },
+        "sort": {
+          "default": [],
+          "description": "Default: artist, then title",
+          "items": {
+            "$ref": "#/$defs/SortSpec"
+          },
+          "title": "Sort",
+          "type": "array"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Every word must appear in title, artist, album or comment",
+          "title": "Text"
+        },
+        "title": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Title",
+          "type": "array"
+        },
+        "track_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Track Ids",
+          "type": "array"
+        }
+      },
+      "title": "TrackQuery",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "limit": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Limit"
+    },
+    "min_bitrate": {
+      "default": 320,
+      "title": "Min Bitrate",
+      "type": "integer"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "scope": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrackQuery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "title": "check_qualityArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "Copy": {
+      "additionalProperties": false,
+      "properties": {
+        "bitrate": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bitrate"
+        },
+        "format": {
+          "enum": [
+            "mp3",
+            "mp4",
+            "m4a",
+            "flac",
+            "wav",
+            "aiff",
+            "unknown"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "format",
+        "bitrate",
+        "path"
+      ],
+      "title": "Copy",
+      "type": "object"
+    },
+    "LowQualityTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "better_copies": {
+          "items": {
+            "$ref": "#/$defs/Copy"
+          },
+          "title": "Better Copies",
+          "type": "array"
+        },
+        "bitrate": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bitrate"
+        },
+        "format": {
+          "enum": [
+            "mp3",
+            "mp4",
+            "m4a",
+            "flac",
+            "wav",
+            "aiff",
+            "unknown"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "playlist_count": {
+          "title": "Playlist Count",
+          "type": "integer"
+        },
+        "track": {
+          "$ref": "#/$defs/TrackSummary"
+        }
+      },
+      "required": [
+        "track",
+        "format",
+        "bitrate",
+        "playlist_count",
+        "better_copies"
+      ],
+      "title": "LowQualityTrack",
+      "type": "object"
+    },
+    "TrackSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Added"
+        },
+        "artist": {
+          "title": "Artist",
+          "type": "string"
+        },
+        "bpm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bpm"
+        },
+        "colour": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Colour"
+        },
+        "genre": {
+          "title": "Genre",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key"
+        },
+        "key_classic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key Classic"
+        },
+        "length_s": {
+          "title": "Length S",
+          "type": "integer"
+        },
+        "play_count": {
+          "title": "Play Count",
+          "type": "integer"
+        },
+        "rating": {
+          "title": "Rating",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "artist",
+        "title",
+        "bpm",
+        "key",
+        "key_classic",
+        "genre",
+        "rating",
+        "colour",
+        "length_s",
+        "added",
+        "play_count"
+      ],
+      "title": "TrackSummary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "checked_tracks": {
+      "title": "Checked Tracks",
+      "type": "integer"
+    },
+    "in_playlists": {
+      "title": "In Playlists",
+      "type": "integer"
+    },
+    "limit": {
+      "title": "Limit",
+      "type": "integer"
+    },
+    "low_quality": {
+      "title": "Low Quality",
+      "type": "integer"
+    },
+    "min_bitrate": {
+      "title": "Min Bitrate",
+      "type": "integer"
+    },
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "scope_echo": {
+      "additionalProperties": true,
+      "title": "Scope Echo",
+      "type": "object"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/LowQualityTrack"
+      },
+      "title": "Tracks",
+      "type": "array"
+    },
+    "with_better_copy": {
+      "title": "With Better Copy",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "checked_tracks",
+    "min_bitrate",
+    "low_quality",
+    "with_better_copy",
+    "in_playlists",
+    "tracks",
+    "offset",
+    "limit",
+    "scope_echo"
+  ],
+  "title": "QualityCheck",
   "type": "object"
 }
 ```
@@ -6382,7 +7127,7 @@ Output:
 
 ## plan_playlist_change
 
-Preview one playlist change; nothing is written. action is one of: create (name, parent_path, track_ids), create_folder (name, parent_path), add_tracks (playlist, track_ids, position), remove_tracks (playlist, track_ids; the tracks stay in the collection), reorder (playlist, ordered_track_ids: every track now in it), rename (playlist, new_name), move (playlist, new_parent_path, position), delete (playlist, recursive: needed for a folder that is not empty), create_smart (name, parent_path, match: all|any, conditions), duplicate (playlist, new_name, parent_path) and merge (sources, target_name, parent_path; duplicates left out). Playlists are given as "Folder/Name" paths, unique names or IDs. Show the plan to the user, then apply_plan.
+Preview one playlist change; nothing is written. action is one of: create (name, parent_path, track_ids), create_folder (name, parent_path), add_tracks (playlist, track_ids, position), remove_tracks (playlist, track_ids; the tracks stay in the collection), reorder (playlist, ordered_track_ids: every track now in it), rename (playlist, new_name), move (playlist, new_parent_path, position), delete (playlist, recursive: needed for a folder that is not empty), create_smart (name, parent_path, match: all|any, conditions), duplicate (playlist, new_name, parent_path), merge (sources, target_name, parent_path; duplicates left out) and replace_track (track_id, with_track_id, playlists: default every playlist with track_id; puts the other copy at the same position). Playlists are given as "Folder/Name" paths, unique names or IDs. Show the plan to the user, then apply_plan.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -6807,6 +7552,42 @@ Input:
       "title": "Reorder",
       "type": "object"
     },
+    "ReplaceTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "replace_track",
+          "title": "Action",
+          "type": "string"
+        },
+        "playlists": {
+          "default": [],
+          "description": "Only these playlists; default: every playlist with track_id",
+          "items": {
+            "type": "string"
+          },
+          "title": "Playlists",
+          "type": "array"
+        },
+        "track_id": {
+          "description": "The copy to take out, e.g. a low-bitrate MP3",
+          "title": "Track Id",
+          "type": "string"
+        },
+        "with_track_id": {
+          "description": "The copy to put in its place",
+          "title": "With Track Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "track_id",
+        "with_track_id"
+      ],
+      "title": "ReplaceTrack",
+      "type": "object"
+    },
     "SmartCondition": {
       "additionalProperties": false,
       "description": "One rule. stockDate is the date added, counter the play count, grouping the colour,\nduration in seconds, dates as YYYY-MM-DD, bpm in real BPM, myTag a My Tag name.",
@@ -6924,7 +7705,8 @@ Input:
           "move": "#/$defs/Move",
           "remove_tracks": "#/$defs/RemoveTracks",
           "rename": "#/$defs/Rename",
-          "reorder": "#/$defs/Reorder"
+          "reorder": "#/$defs/Reorder",
+          "replace_track": "#/$defs/ReplaceTrack"
         },
         "propertyName": "action"
       },
@@ -6961,6 +7743,9 @@ Input:
         },
         {
           "$ref": "#/$defs/Merge"
+        },
+        {
+          "$ref": "#/$defs/ReplaceTrack"
         }
       ],
       "title": "Action"
