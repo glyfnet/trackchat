@@ -12,9 +12,11 @@ from typing import Any
 
 from pydantic import ValidationError
 from pyrekordbox import Rekordbox6Database
-from rekordbox_edit.api import edit, import_tracks, remove
+from rekordbox_edit.api import convert, edit, import_tracks, remove
 from rekordbox_edit.errors import DependencyMissingError, DirectoryConfirmationRequired, InputError
 from rekordbox_edit.models import (
+    ConvertOp,
+    ConvertRequest,
     EditOp,
     EditRequest,
     ImportOp,
@@ -140,3 +142,33 @@ def apply_import(
 ) -> Outcome:
     result = import_tracks(db, _import_request(paths, recurse, playlist), ops=ops).result
     return Outcome(applied=len(result.added), skipped=_skips(result))
+
+
+def _convert_request(ids: list[str], format_out: str, delete_originals: str) -> ConvertRequest:
+    try:
+        return ConvertRequest(
+            track_ids=ids, format_out=format_out, delete_originals=delete_originals
+        )
+    except ValidationError as exc:
+        raise PluginError(ErrorCode.INVALID_INPUT, str(exc)) from exc
+
+
+def plan_convert(
+    db: Rekordbox6Database, track_ids: list[str], format_out: str, delete_originals: str
+) -> tuple[list[ConvertOp], list[Skip]]:
+    """Dry run: needs FFmpeg on PATH (RBE checks first), but encodes nothing."""
+    req = _convert_request(track_ids, format_out, delete_originals)
+    result = _dry(lambda: convert(db, req, dry_run=True).result)
+    return list(result.converted), _skips(result)
+
+
+def apply_convert(
+    db: Rekordbox6Database,
+    track_ids: list[str],
+    format_out: str,
+    delete_originals: str,
+    ops: list[ConvertOp],
+) -> Outcome:
+    req = _convert_request(track_ids, format_out, delete_originals)
+    result = convert(db, req, ops=ops).result
+    return Outcome(applied=len(result.converted), skipped=_skips(result))

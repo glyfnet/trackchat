@@ -312,6 +312,22 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         then apply_plan."""
         return await rt.run(collection.plan_import, rt, paths, recurse, playlist)
 
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_convert(
+        format_out: Literal["aiff", "wav", "flac", "mp3"],
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        delete_originals: Literal["none", "lossless", "all"] = "none",
+    ) -> Plan:
+        """Preview re-encoding tracks to another format (for example FLAC to AIFF for
+        older CDJs), keeping cues and analysis. Needs FFmpeg. New files go next to the
+        originals; delete_originals other than none deletes the old files and needs
+        confirm_delete_files=true when applying. Show the plan, then apply_plan."""
+        return await rt.run(
+            collection.plan_convert, rt, format_out, track_ids, query, delete_originals
+        )
+
     @server.tool(annotations=WRITES)
     @tool_boundary
     async def apply_plan(
