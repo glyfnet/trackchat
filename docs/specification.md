@@ -483,11 +483,11 @@ IDs at plan time and lists those IDs in the plan.
 | `create_folder` | `name, parent_path?` | `create_playlist_folder` |
 | `create_smart` | `name, parent_path?, match: all\|any, conditions: [SmartCondition]` | `create_smart_playlist(name, SmartList(...))` |
 | `add_tracks` | `playlist, track_ids, position?` | `add_to_playlist(…, track_no)`. Tracks already in the list are skipped (reported) |
-| `remove_tracks` | `playlist, track_ids` | `remove_from_playlist` |
-| `reorder` | `playlist, ordered_track_ids` (must be a permutation of the current list) | `move_song_in_playlist`, run as the minimal sequence of moves |
+| `remove_tracks` | `playlist, track_ids` | Our own removal: delete the `DjmdSongPlaylist` rows, then renumber (D-16). Tracks not in the list are skipped (reported) |
+| `reorder` | `playlist, ordered_track_ids` (must be a permutation of the current list) | Set `TrackNo` to `1..n` in the given order directly, then one `registry.on_move` (`move_song_in_playlist` is buggy; survey, "Playlists") |
 | `rename` | `playlist, new_name` | `rename_playlist` |
-| `move` | `playlist, new_parent_path?, position?` | `move_playlist` |
-| `delete` | `playlist` (a folder must be empty unless `recursive=true`) | `delete_playlist` |
+| `move` | `playlist, new_parent_path?, position?` | `move_playlist`. A folder cannot move into itself or a descendant. Moving to the top level is not supported (pyrekordbox limitation; survey, "Playlists") |
+| `delete` | `playlist` (a folder must be empty unless `recursive=true`; otherwise `CONFIRMATION_REQUIRED`, and the plan lists every descendant with its track count) | `delete_playlist` |
 | `duplicate` | `playlist, new_name` | create + add |
 | `merge` | `sources: [playlist], target_name` | create + add, removing duplicates and keeping first-seen order |
 
@@ -813,7 +813,7 @@ Every task ends with `make check` passing.
 | T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags`. *Done 2026-12-07* | FR-14 |
 | T7 | *Done 2026-12-07.* Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
 | T8 | *Done 2026-12-07.* `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
-| T9 | `plan_playlist_change`: create, create_folder, add, remove (own implementation, D-16), reorder, rename, move, delete (folder guard) + the `playlist` skill | FR-30–32, 62, D-16 |
+| T9 | *Done 2026-12-07.* `plan_playlist_change`: create, create_folder, add, remove (own implementation, D-16), reorder, rename, move, delete (folder guard) + the `playlist` skill | FR-30–32, 62, D-16 |
 | T10 | `find_compatible_tracks`, `order_tracks` | FR-15, 34 |
 | T11 | `prep-set` skill | FR-63 |
 | T12 | `plan_track_edit` for PRB fields (Colour, Remixer, OriginalArtist, Key) | FR-22, 24 |

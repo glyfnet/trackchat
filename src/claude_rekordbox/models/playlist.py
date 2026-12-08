@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from claude_rekordbox.core.track import PlaylistKind
 
@@ -49,3 +51,73 @@ class MyTagTree(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     sections: list[MyTagSection]
+
+
+# --- plan_playlist_change actions (spec §8.3) --------------------------------
+
+
+class _Action(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CreatePlaylist(_Action):
+    action: Literal["create"]
+    name: str = Field(min_length=1)
+    parent_path: str | None = Field(default=None, description="Folder to create it in")
+    track_ids: list[str] = Field(default=[], description="Tracks to add, in this order")
+
+
+class CreateFolder(_Action):
+    action: Literal["create_folder"]
+    name: str = Field(min_length=1)
+    parent_path: str | None = None
+
+
+class AddTracks(_Action):
+    action: Literal["add_tracks"]
+    playlist: str
+    track_ids: list[str] = Field(min_length=1)
+    position: int | None = Field(default=None, ge=1, description="1 = first; default: at the end")
+
+
+class RemoveTracks(_Action):
+    action: Literal["remove_tracks"]
+    playlist: str
+    track_ids: list[str] = Field(min_length=1)
+
+
+class Reorder(_Action):
+    action: Literal["reorder"]
+    playlist: str
+    ordered_track_ids: list[str] = Field(
+        min_length=1, description="Every track now in the playlist, in the new order"
+    )
+
+
+class Rename(_Action):
+    action: Literal["rename"]
+    playlist: str
+    new_name: str = Field(min_length=1)
+
+
+class Move(_Action):
+    action: Literal["move"]
+    playlist: str
+    new_parent_path: str | None = Field(
+        default=None, description="Folder to move into; omit to reorder within the same folder"
+    )
+    position: int | None = Field(default=None, ge=1, description="1 = first in the folder")
+
+
+class Delete(_Action):
+    action: Literal["delete"]
+    playlist: str
+    recursive: bool = Field(
+        default=False, description="Required to delete a folder that is not empty"
+    )
+
+
+PlaylistAction = Annotated[
+    CreatePlaylist | CreateFolder | AddTracks | RemoveTracks | Reorder | Rename | Move | Delete,
+    Field(discriminator="action"),
+]

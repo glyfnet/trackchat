@@ -1,0 +1,74 @@
+---
+name: playlist
+description: Build and organise Rekordbox playlists by conversation, such as "make a playlist of my 124 BPM techno in the Gigs folder", "add these to Warmup", "move Peak Time to the top" or "delete the Old folder". Always previews first and writes only after the user agrees. Use when the user asks to create, fill, reorder, rename, move or delete playlists or folders in Rekordbox.
+argument-hint: <what to do with which playlist>
+---
+
+# Playlists (FR-62)
+
+Every change is two steps: `plan_playlist_change` returns a preview and a
+token, the user agrees, then `apply_plan(token)` writes it.
+
+Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
+`search_tracks`, `plan_playlist_change`, `apply_plan`, `plan_restore`.
+
+## Steps
+
+1. **Check the library.** Call `get_library_status` once per conversation.
+   If `writes_enabled` is false, you can still plan, but say that applying
+   needs `writes_enabled = true` in the config file at `config_path`,
+   which the user edits themselves. If `rekordbox_running` is true, say
+   Rekordbox must be closed before applying.
+2. **Find the playlist.** Use `list_playlists` (with `under_path` for one
+   folder) and pass the full `path` it shows, like `"Gigs/Friday"`. A bare
+   name works only when it is unique; on `AMBIGUOUS_PLAYLIST`, ask which
+   one the user means.
+3. **Find the tracks** with `search_tracks` (see the find skill), or
+   `get_playlist_tracks` for what is already in a playlist. Show the user
+   the tracks before planning.
+4. **Plan** with one `action`:
+   - `{"action": "create", "name": "...", "parent_path": "Gigs", "track_ids": [...]}`
+   - `{"action": "create_folder", "name": "...", "parent_path": "..."}`
+   - `{"action": "add_tracks", "playlist": "...", "track_ids": [...], "position": 1}`
+     (omit `position` to add at the end; tracks already there are skipped)
+   - `{"action": "remove_tracks", "playlist": "...", "track_ids": [...]}`
+     (the tracks stay in the collection)
+   - `{"action": "reorder", "playlist": "...", "ordered_track_ids": [...]}`
+     (every track now in the playlist, each once, in the new order)
+   - `{"action": "rename", "playlist": "...", "new_name": "..."}`
+   - `{"action": "move", "playlist": "...", "new_parent_path": "...", "position": 1}`
+     (omit `new_parent_path` to reorder within the same folder; moving
+     to the top level is not supported, so say so if asked)
+   - `{"action": "delete", "playlist": "..."}`
+5. **Show the plan**: the `summary`, the `changes` (for a delete, every
+   playlist inside the folder and its track count), every `warning`, and
+   the `skipped` tracks with the reason.
+6. **Ask** for a clear yes, then call `apply_plan` with the token. If
+   `needs_count_confirmation` is true, the user must state or agree to the
+   number first; then pass `confirm_count` equal to `affected_count`.
+7. **Report** what changed and give the `backup_id`.
+
+## Rules
+
+- Never call `apply_plan` without showing the plan and getting a yes.
+- One action per plan. For several steps, such as creating a folder and
+  then a playlist in it, plan and apply them one at a time, since the
+  second plan needs the folder to exist.
+- Deleting a folder that is not empty fails with `CONFIRMATION_REQUIRED`.
+  Tell the user what is inside it (use `list_playlists` with
+  `under_path`), and only after they agree plan again with
+  `"recursive": true`.
+- Smart playlists can be renamed, moved and deleted, but not filled: their
+  contents come from their rules.
+
+## Errors
+
+Errors come back as text containing a code, after a prefix like
+`Error executing tool plan_playlist_change: `.
+
+- `NOT_FOUND`: check the path with `list_playlists`.
+- `AMBIGUOUS_PLAYLIST`: ask which of the listed paths the user means.
+- `INVALID_INPUT`: the message says what is wrong (for example a parent
+  that is not a folder, or a reorder that does not list every track).
+- `WRITES_DISABLED`, `REKORDBOX_RUNNING`, `PLAN_STALE`, `PLAN_EXPIRED`,
+  `LOCKED`, `WRITE_FAILED`: handle as in the edit skill.

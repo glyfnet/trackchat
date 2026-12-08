@@ -16,12 +16,12 @@ from pydantic import BaseModel
 from claude_rekordbox import __version__
 from claude_rekordbox.errors import ErrorCode, PluginError
 from claude_rekordbox.models.plan import ApplyResult, BackupList, ChangeList, Plan
-from claude_rekordbox.models.playlist import MyTagTree, PlaylistList
+from claude_rekordbox.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from claude_rekordbox.models.query import TrackQuery
 from claude_rekordbox.models.status import LibraryStatus
 from claude_rekordbox.models.track import TrackDetail, TrackPage
 from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import edit, playlists, safety, search
+from claude_rekordbox.tools import edit, playlist_change, playlists, safety, search
 from claude_rekordbox.tools.status import library_status
 
 log = logging.getLogger("claude_rekordbox")
@@ -157,6 +157,19 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         return await rt.run(
             edit.plan_track_edit, rt, field, value, match, replace, track_ids, query
         )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_playlist_change(action: PlaylistAction) -> Plan:
+        """Preview one playlist change; nothing is written. action is one of: create
+        (name, parent_path, track_ids), create_folder (name, parent_path), add_tracks
+        (playlist, track_ids, position), remove_tracks (playlist, track_ids; the tracks
+        stay in the collection), reorder (playlist, ordered_track_ids: every track now
+        in it), rename (playlist, new_name), move (playlist, new_parent_path, position),
+        delete (playlist, recursive: needed for a folder that is not empty). Playlists
+        are given as "Folder/Name" paths, unique names or IDs. Show the plan to the user,
+        then apply_plan."""
+        return await rt.run(playlist_change.plan_playlist_change, rt, action)
 
     @server.tool(annotations=WRITES)
     @tool_boundary
