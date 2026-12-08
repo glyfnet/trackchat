@@ -18,6 +18,7 @@ from sqlalchemy import text
 
 from claude_rekordbox.errors import ErrorCode, PluginError
 from claude_rekordbox.library import fingerprint as fp
+from claude_rekordbox.library.index import LibraryIndex, build_index
 from claude_rekordbox.library.schema_check import check_schema
 
 log = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ class Library:
         self._path: Path | None = None
         self._fingerprint: fp.Fingerprint | None = None
         self._schema_issues: tuple[str, ...] = ()
+        self._index: LibraryIndex | None = None
 
     @property
     def override(self) -> Path | None:
@@ -138,6 +140,18 @@ class Library:
             local_usn=self._fingerprint.local_usn,
         )
 
+    def index(self) -> LibraryIndex:
+        """The track index, rebuilt whenever the read handle is reopened (spec §6.3)."""
+        db = self.db()
+        if self._schema_issues:
+            raise PluginError(
+                ErrorCode.UNSUPPORTED_SCHEMA,
+                "unknown Rekordbox schema: " + "; ".join(self._schema_issues[:10]),
+            )
+        if self._index is None:
+            self._index = build_index(db.session)
+        return self._index
+
     def close(self) -> None:
         if self._db is not None:
             try:
@@ -146,3 +160,4 @@ class Library:
                 self._db.engine.dispose()
         self._db = None
         self._fingerprint = None
+        self._index = None

@@ -32,6 +32,9 @@ def library_status(rt: Runtime) -> LibraryStatus:
         problem = exc.message
 
     issues = list(info.schema_issues) if info else []
+    unparsed: int | None = None
+    if info and not issues:
+        unparsed = rt.library(state).index().unparsed_keys
     mode = decide_mode(
         found=info is not None, schema_ok=not issues, writes_enabled=state.writes_enabled
     )
@@ -66,6 +69,7 @@ def library_status(rt: Runtime) -> LibraryStatus:
         playlist_count=info.playlist_count if info else None,
         last_backup=latest_backup_time(rt.data_dir),
         schema_issues=issues,
+        unparsed_keys=unparsed,
         hints=hints,
         server_version=__version__,
     )
