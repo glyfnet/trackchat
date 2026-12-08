@@ -449,7 +449,7 @@ depth-limited too.
 | `get_library_status` | R | FR-01–03, NFR-10 | – → `{mode, db_path, rekordbox_running, rekordbox_agent_running, writes_enabled, config_path, config_problem, db_version, track_count, playlist_count, last_backup, schema_issues, hints, server_version}`. Counts are live rows only (no tombstones, specials or folders). `hints` are plain-language next steps. Never fails for a missing library: `mode` is `no_library` | PRB `get_rekordbox_pid`, psutil, adapter |
 | `search_tracks` | R | FR-10–12 | `TrackQuery` → `TrackPage` | index + `core/filter.py` |
 | `get_track` | R | FR-13 | `{track_id}` → `TrackDetail` | PRB reads |
-| `list_playlists` | R | FR-14 | `{under_path?, depth?}` → tree of `{id, path, kind: folder\|playlist\|smart, track_count}` | PRB `get_playlist` |
+| `list_playlists` | R | FR-14 | `{under_path?, depth?, count_smart?, offset, limit≤500}` → depth-first list of `{id, name, path, kind: folder\|playlist\|smart, depth, count}`. `count` is tracks (playlist), children (folder), or matches (smart, only with `count_smart`). Names may contain `/`, so `depth` is authoritative and IDs are the unambiguous reference | index |
 | `get_playlist_tracks` | R | FR-14 | `{playlist, offset, limit}` → ordered `TrackPage` | PRB `get_playlist_contents` / `get_playlist_songs` (ordered by `TrackNo`) |
 | `list_my_tags` | R | FR-23 | – → tree of My Tag categories and tags, with counts | PRB `get_my_tag` |
 | `find_compatible_tracks` | R | FR-15 | `{track_id, bpm_tolerance_pct?, include_half_double?, extra: TrackQuery?}` → `TrackPage` plus a key relation per track | `core/keys.py` + filter |
@@ -809,7 +809,7 @@ Every task ends with `make check` passing.
 | T3 | Adapter: session, fingerprint, schema check, config; full `get_library_status`. *Done 2026-12-07: first call 0.14 s on the full encrypted copy* | FR-01–03, NFR-10, D-11 |
 | T4 | Index + `TrackQuery` + `core/filter.py` + `core/keys.py`; `search_tracks`, `get_track`. *Done 2026-12-07: index 0.195 s for 5,520 rows (2,721 live); searches 7–23 ms* | FR-10, 12, 13, NFR-03, 04 |
 | T5 | `find` skill. *Done 2026-12-07; `tests/unit/test_skills.py` checks every skill's frontmatter, FR IDs and that its required tools exist* | FR-11, FR-60 |
-| T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags` | FR-14 |
+| T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags`. *Done 2026-12-07* | FR-14 |
 | T7 | Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
 | T8 | `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
 | T9 | `plan_playlist_change`: create, create_folder, add, remove (own implementation, D-16), reorder, rename, move, delete (folder guard) + the `playlist` skill | FR-30–32, 62, D-16 |

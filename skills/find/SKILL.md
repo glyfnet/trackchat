@@ -9,8 +9,8 @@ argument-hint: <what to find>
 Turn the user's request into one `search_tracks` call, show what was
 searched for, and show the results. This skill only reads the library.
 
-Tools: `get_library_status`, `search_tracks`, `get_track`, `list_playlists`
-(if available) and `list_my_tags` (if available).
+Tools: `get_library_status`, `search_tracks`, `get_track`, `list_playlists`,
+`get_playlist_tracks` and `list_my_tags`.
 
 ## Steps
 
@@ -32,6 +32,8 @@ Tools: `get_library_status`, `search_tracks`, `get_track`, `list_playlists`
 
 If no tracks match, say which filter is most likely too tight and offer
 a looser search. For one specific track, use `get_track` for full detail.
+To show what is in a playlist, use `get_playlist_tracks`; to check My Tag
+names, use `list_my_tags`.
 
 ## Mapping phrases to `TrackQuery`
 

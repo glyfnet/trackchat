@@ -53,3 +53,38 @@ def track_extras(db: Rekordbox6Database, track_id: str) -> TrackExtras:
         {"id": track_id},
     ).one()
     return TrackExtras(int(hot), int(memory), int(count), parse_date(last))
+
+
+@dataclass(frozen=True)
+class MyTagRow:
+    id: str
+    name: str
+    parent_id: str
+    is_section: bool
+    seq: int
+    track_count: int
+
+
+def my_tag_rows(db: Rekordbox6Database) -> list[MyTagRow]:
+    """Every live My Tag row with the number of live tracks carrying it."""
+    rows = db.session.execute(
+        text(
+            "SELECT mt.ID, mt.Name, mt.ParentID, mt.Attribute, mt.Seq, "
+            "  (SELECT COUNT(*) FROM djmdSongMyTag smt "
+            "   JOIN djmdContent c ON c.ID = smt.ContentID "
+            "   WHERE smt.MyTagID = mt.ID AND COALESCE(smt.rb_local_deleted, 0) = 0 "
+            "     AND COALESCE(c.rb_local_deleted, 0) = 0 AND COALESCE(c.ServiceID, 0) = 0) "
+            "FROM djmdMyTag mt WHERE COALESCE(mt.rb_local_deleted, 0) = 0"
+        )
+    ).all()
+    return [
+        MyTagRow(
+            id=str(r[0]),
+            name=r[1] or "",
+            parent_id=str(r[2] or "root"),
+            is_section=int(r[3] or 0) == 1,
+            seq=int(r[4] or 0),
+            track_count=int(r[5]),
+        )
+        for r in rows
+    ]

@@ -15,11 +15,12 @@ from pydantic import BaseModel
 
 from claude_rekordbox import __version__
 from claude_rekordbox.errors import ErrorCode, PluginError
+from claude_rekordbox.models.playlist import MyTagTree, PlaylistList
 from claude_rekordbox.models.query import TrackQuery
 from claude_rekordbox.models.status import LibraryStatus
 from claude_rekordbox.models.track import TrackDetail, TrackPage
 from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import search
+from claude_rekordbox.tools import playlists, search
 from claude_rekordbox.tools.status import library_status
 
 log = logging.getLogger("claude_rekordbox")
@@ -100,5 +101,37 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     async def get_track(track_id: str) -> TrackDetail:
         """Full detail for one track: tags, file, cues, My Tags, playlists and play history."""
         return await rt.run(search.get_track, rt, track_id)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_playlists(
+        under_path: str | None = None,
+        depth: int | None = None,
+        count_smart: bool = False,
+        offset: int = 0,
+        limit: int = 200,
+    ) -> PlaylistList:
+        """List folders, playlists and smart playlists depth-first with their paths
+        ("Folder/Sub/Name"). under_path limits it to one folder; depth=1 shows only the
+        first level. count is tracks for a playlist and children for a folder; smart
+        playlists are counted only with count_smart=true (slower)."""
+        return await rt.run(
+            playlists.list_playlists, rt, under_path, depth, count_smart, offset, limit
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_playlist_tracks(
+        playlist: str, offset: int = 0, limit: int | None = None
+    ) -> TrackPage:
+        """Tracks in a playlist in their playlist order (a smart playlist's current matches,
+        by artist). playlist is a path, a unique name, or an ID from list_playlists."""
+        return await rt.run(playlists.get_playlist_tracks, rt, playlist, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_my_tags() -> MyTagTree:
+        """My Tag sections and their tags, with how many tracks carry each tag."""
+        return await rt.run(playlists.list_my_tags, rt)
 
     return server
