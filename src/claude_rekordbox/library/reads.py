@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 
 from pyrekordbox import Rekordbox6Database
 from pyrekordbox.db6.smartlist import SmartList
@@ -189,3 +190,30 @@ def song_tags(db: Rekordbox6Database, track_ids: list[str]) -> dict[str, set[str
         if str(cid) in want:
             out[str(cid)].add(str(tid))
     return out
+
+
+def share_files(db: Rekordbox6Database, track_ids: list[str]) -> list[str]:
+    """The `share/` files a remove, relink or convert can delete or rewrite (D-19).
+
+    Each track's ANLZ directory (`AnalysisDataPath`'s folder) and its artwork
+    (`ImagePath` plus the `_m` and `_s` sizes), as RBE's remove finds them.
+    Only existing files inside the share folder are returned.
+    """
+    share = Path(db.share_directory).resolve()
+    want = set(track_ids)
+    out: set[Path] = set()
+    rows = db.session.execute(text("SELECT ID, AnalysisDataPath, ImagePath FROM djmdContent"))
+    for tid, analysis, image in rows:
+        if str(tid) not in want:
+            continue
+        if analysis:
+            folder = (share / Path(str(analysis).strip("\\/")).parent).resolve()
+            if folder.is_relative_to(share) and folder != share and folder.is_dir():
+                out.update(p for p in folder.rglob("*") if p.is_file())
+        if image:
+            art = (share / str(image).strip("\\/")).resolve()
+            if art.is_relative_to(share) and art != share:
+                for name in (art.name, f"{art.stem}_m{art.suffix}", f"{art.stem}_s{art.suffix}"):
+                    if (art.parent / name).is_file():
+                        out.add(art.parent / name)
+    return sorted(str(p) for p in out)

@@ -23,6 +23,7 @@ from claude_rekordbox.models.status import LibraryStatus
 from claude_rekordbox.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from claude_rekordbox.runtime import Runtime
 from claude_rekordbox.tools import (
+    collection,
     edit,
     health,
     my_tags,
@@ -265,6 +266,51 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         left out). Playlists are given as "Folder/Name" paths, unique names or IDs.
         Show the plan to the user, then apply_plan."""
         return await rt.run(playlist_change.plan_playlist_change, rt, action)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_relink(
+        match: str,
+        replace: str,
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        allow_missing: bool = False,
+        allow_mismatch: bool = False,
+    ) -> Plan:
+        """Preview pointing tracks at moved files: replace match with replace in their
+        file paths, for example an old drive or folder name. Tracks whose new file is
+        missing, or a different length while the track has cues, are skipped unless
+        allow_missing or allow_mismatch. Show the plan to the user, then apply_plan."""
+        return await rt.run(
+            collection.plan_relink,
+            rt,
+            match,
+            replace,
+            track_ids,
+            query,
+            allow_missing,
+            allow_mismatch,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_remove_tracks(track_ids: list[str], delete_files: bool = False) -> Plan:
+        """Preview removing tracks from the collection (with their cues, history,
+        playlist entries and My Tags). delete_files also deletes the audio files, which
+        the backup cannot restore; applying that needs confirm_delete_files=true after
+        the user explicitly agrees. Show the plan to the user, then apply_plan."""
+        return await rt.run(collection.plan_remove_tracks, rt, track_ids, delete_files)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_import(
+        paths: list[str], recurse: bool = False, playlist: str | None = None
+    ) -> Plan:
+        """Preview adding audio files or folders to the collection, optionally into a
+        regular playlist. Folders need recurse=true after the user agrees to import
+        everything inside. Files already in the collection are skipped. Show the plan,
+        then apply_plan."""
+        return await rt.run(collection.plan_import, rt, paths, recurse, playlist)
 
     @server.tool(annotations=WRITES)
     @tool_boundary

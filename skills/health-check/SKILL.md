@@ -10,8 +10,8 @@ Run the three checks, summarise them, then fix what the user chooses, one
 plan at a time.
 
 Tools: `get_library_status`, `check_library`, `get_library_stats`,
-`get_track`, `plan_track_edit`, `apply_plan`,
-`plan_relink` (if available), `plan_remove_tracks` (if available).
+`get_track`, `plan_track_edit`, `apply_plan`, `plan_relink`,
+`plan_remove_tracks`, `plan_restore`.
 
 ## Steps
 
@@ -41,12 +41,17 @@ Tools: `get_library_status`, `check_library`, `get_library_stats`,
      tracks the user picks.
    - Not analysed, no BPM or no key: tell the user to analyse those
      tracks in Rekordbox; the plugin doesn't analyse audio.
-   - Missing files: `plan_relink` with the old and new folder, if
-     available. Otherwise explain that relinking arrives in a later
-     version and that Rekordbox's own relocate works meanwhile.
+   - Missing files: ask where the files are now, then `plan_relink` with
+     `match` = the old folder (or drive) and `replace` = the new one. Show
+     the skipped tracks and why. Only offer `allow_missing` or
+     `allow_mismatch` if the user understands the warning that comes back.
+     Relinking to a changed file needs FFmpeg (`FFMPEG_MISSING` otherwise).
    - Duplicates: `plan_remove_tracks` for the copies the user doesn't
-     want, if available. Otherwise list the track IDs to remove in
-     Rekordbox.
+     want. Removing loses the copy's cues, history, playlist entries and
+     My Tags, so suggest keeping the copy that has them. Never set
+     `delete_files` unless the user asks to delete the audio files; then
+     they must confirm that separately, and `apply_plan` needs
+     `confirm_delete_files: true`. Deleted audio files can't be restored.
 
 ## Rules
 

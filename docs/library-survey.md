@@ -187,6 +187,12 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
   orphan checks look at all of them.
 - `FolderPath` edits and `convert` rewrite the path tag inside the ANLZ
   files on disk.
+- `FolderPath` validation (T16, 2026-12-08): a missing target skips as
+  `file_not_found`; a target of exactly the stored `FileSize` is accepted
+  without probing; any other target is probed with `ffprobe`
+  (`DependencyMissingError` without FFmpeg). `import_tracks` reads tags
+  with mutagen only, and resolves `playlist` by case-insensitive name
+  among regular playlists, refusing a shared name.
 
 ### Database values (DjmdContent and lookups)
 

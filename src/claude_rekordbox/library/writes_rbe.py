@@ -1,4 +1,4 @@
-"""Track edits through rekordbox-edit (spec §8.2, D-07, D-09).
+"""Writes through rekordbox-edit: edit, relink, remove, import (spec §8.2, D-07, D-09).
 
 Planning calls `edit(..., dry_run=True)` on the read handle; a dry run
 reaches neither RBE's running check nor its lock (survey). Applying
@@ -12,9 +12,16 @@ from typing import Any
 
 from pydantic import ValidationError
 from pyrekordbox import Rekordbox6Database
-from rekordbox_edit.api import edit
-from rekordbox_edit.errors import InputError
-from rekordbox_edit.models import EditOp, EditRequest
+from rekordbox_edit.api import edit, import_tracks, remove
+from rekordbox_edit.errors import DependencyMissingError, DirectoryConfirmationRequired, InputError
+from rekordbox_edit.models import (
+    EditOp,
+    EditRequest,
+    ImportOp,
+    ImportRequest,
+    RemoveOp,
+    RemoveRequest,
+)
 
 from claude_rekordbox.errors import ErrorCode, PluginError
 from claude_rekordbox.models.plan import Skip
@@ -42,6 +49,8 @@ class EditSpec:
     field: str
     replace_value: str
     match: str | None = None
+    allow_missing: bool = False  # FolderPath only
+    allow_mismatch: bool = False  # FolderPath only
 
     def request(self, track_ids: list[str]) -> EditRequest:
         try:
@@ -50,6 +59,8 @@ class EditSpec:
                 field=self.field,
                 replace_value=self.replace_value,
                 match_pattern=self.match,
+                allow_missing=self.allow_missing,
+                allow_mismatch=self.allow_mismatch,
             )
         except ValidationError as exc:
             raise PluginError(ErrorCode.INVALID_INPUT, str(exc)) from exc
@@ -62,13 +73,26 @@ def _skips(result: Any) -> list[Skip]:
     ]
 
 
+def _dry(run: Any) -> Any:
+    """Run an RBE dry run, translating its expected errors."""
+    try:
+        return run()
+    except DirectoryConfirmationRequired as exc:
+        raise PluginError(
+            ErrorCode.INVALID_INPUT,
+            f"{exc.directories} folder(s) with {exc.files} file(s) would be imported; "
+            "confirm with the user, then plan again with recurse=true",
+        ) from exc
+    except InputError as exc:
+        raise PluginError(ErrorCode.INVALID_INPUT, str(exc)) from exc
+    except DependencyMissingError as exc:
+        raise PluginError(ErrorCode.FFMPEG_MISSING, str(exc)) from exc
+
+
 def plan_edit(
     db: Rekordbox6Database, track_ids: list[str], spec: EditSpec
 ) -> tuple[list[EditOp], list[Skip]]:
-    try:
-        result = edit(db, spec.request(track_ids), dry_run=True).result
-    except InputError as exc:
-        raise PluginError(ErrorCode.INVALID_INPUT, str(exc)) from exc
+    result = _dry(lambda: edit(db, spec.request(track_ids), dry_run=True).result)
     return list(result.edits), _skips(result)
 
 
@@ -77,3 +101,42 @@ def apply_edit(
 ) -> Outcome:
     result = edit(db, spec.request(track_ids), ops=ops).result
     return Outcome(applied=len(result.edits), skipped=_skips(result))
+
+
+def plan_remove(
+    db: Rekordbox6Database, track_ids: list[str], delete_files: bool
+) -> tuple[list[RemoveOp], list[Skip]]:
+    req = RemoveRequest(track_ids=track_ids, delete_source=delete_files)
+    result = _dry(lambda: remove(db, req, dry_run=True).result)
+    return list(result.removed), _skips(result)
+
+
+def apply_remove(
+    db: Rekordbox6Database, track_ids: list[str], delete_files: bool, ops: list[RemoveOp]
+) -> Outcome:
+    req = RemoveRequest(track_ids=track_ids, delete_source=delete_files)
+    result = remove(db, req, ops=ops).result
+    return Outcome(applied=len(result.removed), skipped=_skips(result))
+
+
+def _import_request(paths: list[str], recurse: bool, playlist: str | None) -> ImportRequest:
+    return ImportRequest(paths=paths, recurse=recurse, playlist=playlist)
+
+
+def plan_import(
+    db: Rekordbox6Database, paths: list[str], recurse: bool, playlist: str | None
+) -> tuple[list[ImportOp], list[Skip]]:
+    req = _import_request(paths, recurse, playlist)
+    result = _dry(lambda: import_tracks(db, req, dry_run=True).result)
+    return list(result.added), _skips(result)
+
+
+def apply_import(
+    db: Rekordbox6Database,
+    paths: list[str],
+    recurse: bool,
+    playlist: str | None,
+    ops: list[ImportOp],
+) -> Outcome:
+    result = import_tracks(db, _import_request(paths, recurse, playlist), ops=ops).result
+    return Outcome(applied=len(result.added), skipped=_skips(result))
