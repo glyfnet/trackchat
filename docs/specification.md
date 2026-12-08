@@ -1,0 +1,845 @@
+# Specification: claude-rekordbox
+
+Status: **draft v0.2** (2026-12-06). This is the source of truth for the
+build. Every task names the FR, NFR or D IDs it implements from
+[requirements.md](requirements.md). Library facts come from
+[library-survey.md](library-survey.md). Anything not verified there is
+marked **TODO** with a question number (Section 14).
+
+**Changes in v0.2:** a review against the pyrekordbox 0.4.4 and
+rekordbox-edit 0.13.3 source, RBE's `research/` notes, the Claude Code
+plugin docs and the `mcp` 2.3.0 SDK. It settled Q-04, Q-08, Q-09, Q-12 and
+Q-13. It added D-14 to D-22, PRB write rules (§6.4), WAL-safe backup and
+restore, `share/` file backups, a guard hook, and contract tests for
+upstream behaviour. It also corrected the plugin manifest (the venv must
+not live in the plugin root).
+
+---
+
+## 1. Summary
+
+claude-rekordbox is a Claude Code plugin with two parts:
+
+1. A **local MCP server** in Python, run over stdio. It reads and writes
+   the user's Rekordbox 6/7 library through **rekordbox-edit 0.13.3** and
+   **pyrekordbox 0.4.4** (D-01).
+2. **Skills** that teach Claude the DJ-prep workflows: find, edit,
+   playlist, prep-set, clean-tags and health-check.
+
+Claude turns plain-language requests into typed tool calls. The server
+enforces every rule: read-only by default, a preview before every write,
+confirmation tokens, backups, and no writes while Rekordbox is running.
+Nothing leaves the machine except what Claude shows in the conversation
+(NFR-01).
+
+## 2. Decision log
+
+D-01 to D-04 are in the requirements. Decisions this spec adds:
+
+| ID | Decision | Why |
+| --- | --- | --- |
+| D-05 | **The repository root is the plugin root.** `.claude-plugin/plugin.json`, `skills/` and the Python package all live in one tree, and the server starts with `uv run --project ${CLAUDE_PLUGIN_ROOT}`. | The installed plugin then contains the server code. Only one thing to version. |
+| D-06 | **Search runs on an in-memory track index**, not on rekordbox-edit's `search`. The index is built with one joined pyrekordbox query and filtered by pure Python functions. | RBE filters lack BPM, key, rating, colour, My Tag, date and play count (FR-10). 20k rows fit easily in memory (NFR-03), and pure filters are unit-testable without a database. |
+| D-07 | **Writes target tracks by ID.** Plans pass `track_ids` to rekordbox-edit, never free-text filters. | What the user previewed is exactly what gets written (FR-50, FR-51). |
+| D-08 | **Plan, then apply.** Every write is two calls: `plan_*` returns a preview and a token, and `apply_plan(token)` executes it. Plans may be made in read-only mode, but cannot be applied. | Claude can't apply a change it hasn't shown. FR-03 is enforced at apply time. |
+| D-09 | **rekordbox-edit plans are replayed with its own `ops` argument.** We call `edit(db, req, dry_run=True)` to plan and `edit(db, req, ops=planned_ops)` to apply. The same applies to `import_tracks` and `remove`. | RBE then re-checks each op itself and reports `db_or_fs_changed` instead of writing stale data. |
+| D-10 | **A backup is the full library state that the plugin writes to:** `master.db`, `master.db-wal`, `master.db-shm` and `masterPlaylists6.xml`. | pyrekordbox updates `masterPlaylists6.xml` on playlist changes (`database.py`, `commit()`), so restoring the DB alone would leave the two out of sync. |
+| D-11 | **Per-user state goes in platformdirs folders** (`user_data_dir("claude-rekordbox")`). Config is TOML, read with stdlib `tomllib`. | platformdirs is already a rekordbox-edit dependency, so there's no new package. |
+| D-12 | **Stdout is reserved for MCP.** All logging goes to stderr and an optional debug log file. | The stdio transport breaks if anything else is printed. |
+| D-13 | **Tooling:** uv, ruff, mypy (strict), pytest + pytest-cov, and `make`. | Same family as rekordbox-edit. A small, standard set. |
+| D-14 | **The venv lives in `${CLAUDE_PLUGIN_DATA}`, not the plugin root.** The manifest sets `UV_PROJECT_ENVIRONMENT=${CLAUDE_PLUGIN_DATA}/venv`, and `uv run --frozen` syncs it from `uv.lock` on start. | Claude Code copies each plugin version to its own cache folder and removes old ones 14 days after an update, and its docs say "don't write state" in `${CLAUDE_PLUGIN_ROOT}`. `${CLAUDE_PLUGIN_DATA}` persists across updates, and `${...}` is expanded in an MCP server's `command`, `args` and `env`. |
+| D-15 | **The plugin's `name` must not start with `claude-`.** Claude Code rejects names starting with `claude-`, `anthropic-` or `cc-plugin-`. The repo can stay `claude-rekordbox`, but `plugin.json` uses `rekordbox` (D-23). | Validation error at install. |
+| D-16 | **PRB plans commit exactly once.** `writes_prb.py` never calls a pyrekordbox function that commits internally (`remove_from_playlist`, `update_content_path`, `update_content_filename` with `commit=True`). Playlist removal is done in the adapter: delete the `DjmdSongPlaylist` rows, then renumber `TrackNo`, all before one `db.commit()`. A contract test patches `commit` and fails if it is called more than once per plan. | Otherwise a failure halfway through a plan leaves a partly applied change in the DB, and the "rollback on error" promise in §10.2 does not hold. |
+| D-17 | **Isolate pyrekordbox's process-global change tracker.** The read handle never assigns to ORM attributes. Before a write handle executes, the adapter calls `RekordboxAgentRegistry.clear_buffer()`. After every apply it also clears `__update_history__`. | The tracker's buffer is a class attribute shared by every handle in the process (survey). Stale entries from earlier work would otherwise be stamped by the next `commit()`, and the history list grows without limit in a long-running server. |
+| D-18 | **PRB writes also take rekordbox-edit's lock.** PRB kinds run inside `rekordbox_edit.locking.database_lock(db.db_directory, "claude-rekordbox", timeout)`. RBE kinds don't take it again, because RBE's `writing()` takes it itself, and a second `FileLock` on the same path in one process could deadlock. | This shuts out a concurrent `rbe` CLI run as well as other plugin processes. |
+| D-19 | **Backups include affected `share/` files.** For `remove`, `relink` and `convert` plans, the backup also copies each affected track's ANLZ directory (`get_anlz_dir`) and artwork files (`ImagePath`) under `<backup>/share/…`, keeping their relative paths. | RBE `remove` deletes those files, and `relink`/`convert` rewrite the path tag inside ANLZ files. Restoring only `master.db` would bring back rows whose analysis files are gone. |
+| D-20 | **MCP SDK: `mcp==2.3.0`, `MCPServer` API.** Each tool returns a Pydantic model (structured output). Each anticipated error is raised as `ToolError` whose message starts with the stable code (`"PLAN_STALE: …"`). Each tool declares `ToolAnnotations`: `readOnlyHint=True` for R and P tools, and `destructiveHint=True` only on `apply_plan`. | Any exception other than `ToolError` reaches the model only as "Error executing tool", which would hide the error codes the skills depend on. The annotations let Claude Code's permission UI tell reads apart from the one writing tool. |
+| D-21 | **Ship a guard hook.** The plugin's `hooks/hooks.json` adds a `PreToolUse` hook on `Edit\|Write\|MultiEdit\|Bash` that blocks changes to `config.toml`, `master.db*`, `masterPlaylists6.xml` and the backups folder. | `writes_enabled` lives in a file that Claude's own file tools could otherwise change. The hook makes "only the user enables writes" (FR-03) hold in practice. It is a best-effort guard; Bash matching can't be complete. |
+| D-22 | **Treat `rekordboxAgent` as a warning, not a blocker.** `get_library_status` reports whether `rekordboxAgent` is running. `apply_plan` adds a warning to the plan but doesn't refuse. | pyrekordbox's process check doesn't match it (exact name match). Whether the agent writes to `master.db` while Rekordbox is closed is unknown (Q-14). |
+| D-23 | **The plugin is named `rekordbox`** (settles Q-11, maintainer's decision 2026-12-07). Commands read `/rekordbox:find` and so on. The Python package and the repo stay `claude-rekordbox` / `claude_rekordbox`. | The clearest name for users. "Rekordbox" is an AlphaTheta trademark, and the maintainer accepted that risk. The README and `plugin.json` description say the plugin is unaffiliated, and nothing uses AlphaTheta logos or branding. Revisit if AlphaTheta objects or a marketplace rejects the name. |
+
+## 3. Architecture
+
+```text
+┌──────────── Claude Code ─────────────┐
+│ skills/*/SKILL.md  (workflow prose)  │
+│        │  MCP tool calls (stdio)     │
+└────────┼─────────────────────────────┘
+         ▼
+┌──────────── claude_rekordbox (Python process) ───────────────────┐
+│ server.py        MCP wiring only: registers tools, maps errors   │
+│ tools/           one module per tool group; validates I/O        │
+│   │                                                              │
+│   ├─► core/      PURE: filter, keys (Camelot), ordering,         │
+│   │              duplicates, stats, smart-list mapping           │
+│   ├─► safety/    plans (token store), backup, lock, changelog    │
+│   └─► library/   ADAPTER: the only code that imports             │
+│                  pyrekordbox / rekordbox_edit                    │
+│                  session · fingerprint · index · reads ·         │
+│                  writes_rbe · writes_prb · schema_check          │
+└────────┼─────────────────────────────────────────────────────────┘
+         ▼
+  master.db (SQLCipher) + masterPlaylists6.xml   ← Rekordbox's files
+  <user_data_dir>/claude-rekordbox/{config.toml, backups/, changes.jsonl}
+```
+
+Rules:
+
+- `core/` does no I/O and doesn't import the libraries. Everything there
+  has unit tests.
+- Only `library/` imports `pyrekordbox` or `rekordbox_edit` (NFR-05). A
+  lint rule (ruff `banned-api`) enforces this.
+- `tools/` never touches the ORM. It works with Pydantic models from
+  `models/`.
+
+## 4. Repository layout
+
+```text
+.claude-plugin/plugin.json      # name "rekordbox" (D-23), mcpServers → stdio
+hooks/hooks.json                # PreToolUse guard (D-21)
+hooks/guard.py                  # stdlib only; runs with the system python3
+skills/
+  find/SKILL.md  edit/SKILL.md  playlist/SKILL.md
+  prep-set/SKILL.md  clean-tags/SKILL.md  health-check/SKILL.md
+src/claude_rekordbox/
+  __main__.py  server.py  config.py  errors.py
+  models/      query.py track.py plan.py playlist.py smart.py status.py
+  core/        filter.py keys.py ordering.py duplicates.py stats.py smart.py
+  library/     session.py fingerprint.py index.py reads.py
+               writes_rbe.py writes_prb.py schema_check.py
+  safety/      plans.py backup.py lock.py changelog.py
+  tools/       status.py search.py playlists.py edit.py tags.py
+               hygiene.py ordering.py safety.py
+scripts/
+  make_fixture.py          # FR-70–74
+  gen_tool_reference.py    # NFR-07
+  check_no_tracked_db.py   # FR-72
+tests/
+  unit/                    # core/, models/, safety/ with fakes
+  integration/             # library/ + tools/ against the fixture
+  fixtures/                # git-ignored; built by `make fixture`
+docs/  requirements.md library-survey.md specification.md tool-reference.md
+pyproject.toml  uv.lock  .python-version (3.13)  Makefile  LICENSE (MIT)  README.md  CLAUDE.md
+```
+
+### Plugin manifest
+
+```json
+{
+  "name": "rekordbox",
+  "version": "0.1.0",
+  "description": "DJ library prep for your local Rekordbox library",
+  "license": "MIT",
+  "mcpServers": {
+    "rekordbox": {
+      "command": "uv",
+      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "--quiet", "claude-rekordbox"],
+      "env": {
+        "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv"
+      }
+    }
+  }
+}
+```
+
+Notes (settles Q-12, see D-14):
+
+- `${CLAUDE_PLUGIN_ROOT}` is `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`
+  and changes with every update. Nothing is written there.
+- `${CLAUDE_PLUGIN_DATA}` is `~/.claude/plugins/data/<id>/`. It is kept
+  across updates and deleted on uninstall unless the user passes
+  `--keep-data`. Because uninstalling can delete it, **backups, config and
+  the change log stay in the platformdirs folder** (D-11), not here. Only
+  the disposable venv goes here.
+- `uv run --frozen` re-syncs the venv when `uv.lock` changes after an
+  update. **Measured in T1** (2026-12-07, macOS arm64, `uv` 0.11, Python
+  already installed), using the exact manifest command over stdio: a cold
+  start with an empty uv cache and no venv took **5.9 s** to initialise;
+  warm starts took **0.35–0.40 s**, and the first tool call 30–40 ms. Cold
+  start is slower when uv must also download Python. The README says the
+  first start takes several seconds. No pre-warm hook is needed unless a
+  user hits Claude Code's MCP startup timeout.
+- `uv` itself is a prerequisite and isn't installed by the plugin. If it
+  is missing, the MCP server fails to start and Claude Code shows the
+  error. The README covers installing it.
+- A `userConfig` option could pass `db_path` through
+  `${user_config.db_path}`. That is deferred: config.toml (§5) stays the
+  single source, so the guard hook (D-21) has one file to protect.
+
+### Dependencies (pinned exactly, NFR-05)
+
+| Package | Why | Notes |
+| --- | --- | --- |
+| `rekordbox-edit==0.13.3` | Edit, import, remove, convert | Brings in pyrekordbox 0.4.4, pydantic 2, platformdirs, filelock, mutagen, sqlcipher3-wheels (via pyrekordbox) |
+| `pyrekordbox==0.4.4` | Listed explicitly so an RBE upgrade can't silently move it | Must equal RBE's pin |
+| `mcp==2.3.0` | MCP server SDK | `mcp.server.MCPServer`, `@server.tool(annotations=…)`, `ToolError`, and `mcp.Client(server)` for in-process tests (D-20, settles Q-13). Needs pydantic ≥ 2.12 |
+
+Python: `.python-version` pins **3.13**. `requires-python = ">=3.11,<3.14"`.
+`sqlcipher3-wheels` 0.5.7 has 3.13 wheels for macOS arm64. T1 checks
+macOS x86-64 and Windows x64 too.
+
+Dev dependencies: pytest, pytest-cov, ruff, mypy. No others without
+approval.
+
+## 5. Configuration
+
+`<user_data_dir>/claude-rekordbox/config.toml`. Every key is optional:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `writes_enabled` | `false` | FR-03. `apply_plan` is refused while this is false. The user edits the file themselves; **no MCP tool can change it**, and the guard hook (D-21) blocks Claude's file tools from editing it. |
+| `db_path` | auto | FR-01 override. Path to `master.db`. |
+| `backup_keep` | `20` | FR-53. Number of plugin backups to keep. |
+| `bulk_threshold` | `50` | FR-55. Above this many tracks, `apply_plan` needs `confirm_count`. |
+| `page_size` | `50` | NFR-04. Maximum rows per response. |
+| `bpm_tolerance_pct` | `6` | FR-15, FR-34. BPM window for "compatible". |
+| `plan_ttl_minutes` | `15` | FR-51. |
+| `debug_log` | `false` | NFR-11. Writes a log file to `user_log_dir`. Only this log may contain paths or titles. |
+
+`get_library_status` reports the config path and whether writes are on,
+so Claude can tell the user how to enable them.
+
+The config is re-read on every `apply_plan` and `get_library_status` call.
+The user doesn't have to restart the server after turning writes on. An
+invalid file (bad TOML, unknown key, wrong type) puts the server in
+read-only mode, and `get_library_status` names the problem. It doesn't
+crash the server.
+
+## 6. Library adapter (`library/`)
+
+### 6.1 Sessions
+
+- **Read handle:** one `Rekordbox6Database` per server process, opened
+  lazily (with `path=db_path` if configured). Reads are allowed while
+  Rekordbox is running (pyrekordbox only logs a warning). The read handle
+  is **read-only by convention**: no code assigns to ORM attributes through
+  it (D-17). A unit test enforces this with a registry spy.
+- **Opening** needs no key setup: pyrekordbox 0.4.4 has the SQLCipher key
+  built in. If opening fails, the server starts anyway: `get_library_status`
+  returns `LIBRARY_NOT_FOUND` with the paths it tried, and every other tool
+  returns the same error.
+- **Fingerprint** (`fingerprint.py`): `(local_usn, master.db mtime+size,
+  -wal mtime+size, masterPlaylists6.xml mtime)`. `local_usn` comes from
+  `db.get_local_usn()`. Before each tool call the server recomputes it. If
+  it has changed, the server reopens the read handle and rebuilds the
+  index. This catches edits made in Rekordbox between calls. A reopen is
+  needed, not just a re-query: the SQLAlchemy identity map returns stale
+  objects for rows it has already loaded (survey, "SQLite behaviour").
+  Both rekordbox-edit 0.13.3 and `db.commit()` advance `local_usn`, so
+  every write path changes the fingerprint.
+- **Process detection:** `rekordbox_running = get_rekordbox_pid() != 0`,
+  plus `psutil` for `rekordboxAgent` (D-22). Both are computed per call;
+  scanning the process list takes about 50 ms.
+- **Write handle:** a fresh `Rekordbox6Database` opened inside
+  `apply_plan`, used for one plan, then closed together with its engine
+  (`db.close(); db.engine.dispose()`, as rekordbox-edit's tests do so that
+  Windows releases the file).
+- **Test override:** `open_library(path, unlock=False)` lets tests open the
+  unencrypted fixture.
+- **Threading:** MCP tool handlers may run concurrently. Every library
+  call goes through one `asyncio.Lock` (or runs on one worker thread),
+  because a SQLAlchemy Session and pyrekordbox's tracker are not
+  thread-safe.
+
+### 6.2 Schema check (NFR-10)
+
+On open, `schema_check.py` checks that every table and column the plugin
+reads or writes exists, using the list in `library/required_schema.py`.
+If any are missing, the server starts **read-only**:
+`get_library_status` shows `mode: "read_only_unknown_schema"` and lists
+what is missing, and `apply_plan` returns `UNSUPPORTED_SCHEMA`. The
+Rekordbox DB version (`djmdProperty.DBVersion`) is reported but not
+used to gate. The check also confirms that `agentRegistry` has a
+`localUpdateCount` row, because both USN paths need it.
+
+### 6.3 Track index (D-06)
+
+`index.py` builds a `list[IndexedTrack]` with one query over
+`DjmdContent`, outer-joined to artist, album, genre, label, key, colour,
+and the My Tag and playlist link tables (collected per track).
+`IndexedTrack` is a frozen dataclass holding the fields in Section 7.2 and
+normalised search strings (casefolded, accents stripped). It is rebuilt
+when the fingerprint changes. Target: under 1.5 s for 20k tracks on a
+recent Mac (NFR-03). This is measured in the integration suite, scaled
+from fixture size, and in a manual benchmark against the real library.
+
+Value conversions, which live in one place (`index.py`). Sources are in
+the survey's "Database values" table:
+
+| Field | Source | Conversion |
+| --- | --- | --- |
+| `bpm` | `DjmdContent.BPM` (int) | `BPM / 100`. `0` or NULL becomes `None` (not analysed) |
+| `key` | `DjmdKey.ScaleName` via `KeyID` | **Either notation, depending on the library** (survey): classic in RBE's sample and Camelot in the maintainer's, plus stray spellings such as `3a`. `core/keys.py` parses both, case-insensitively. `KeyID` of `'0'` or NULL, or a `ScaleName` that can't be parsed, becomes `None` and is counted in `get_library_status.unparsed_keys` |
+| `colour` | `DjmdColor.Commnt` via `ColorID` | As stored (Pink, Red, Orange, Yellow, Green, Aqua, Blue, Purple). `'0'`/NULL becomes `None` |
+| `added` | `StockDate` (`YYYY-MM-DD`) | `date.fromisoformat`. This is Rekordbox's "Date Added". `DateCreated` is the file's birth time, kept as `file_created` in `TrackDetail` |
+| `play_count` | `DJPlayCount` (VARCHAR) | `int()`, with blank or NULL becoming 0 |
+| `length_s` | `Length` | Seconds |
+| `rating` | `Rating` | 0–5 stars (confirmed) |
+| `format` | `FileType` | `{0,1: mp3, 3: mp4, 4: m4a, 5: flac, 11: wav, 12: aiff}`. Anything else becomes `unknown` |
+| `analysed` | `Analysed` | `bool(Analysed)` |
+
+The track index **excludes** rows whose `rb_local_deleted` is non-zero (a
+defensive check; Rekordbox hard-deletes) and tracks that come from
+streaming services (`ServiceID != 0`; out of scope per the brief).
+
+### 6.4 Rules for PRB writes (`writes_prb.py`)
+
+These rules apply to every write that doesn't go through rekordbox-edit:
+
+1. **One commit per plan** (D-16). Never call `remove_from_playlist`,
+   `update_content_path` or `update_content_filename`. Our own
+   `_remove_songs(playlist, song_rows)` deletes the rows, then renumbers the
+   remaining `TrackNo` values to `1..n` in order, and sets their
+   `updated_at`.
+2. **Clear the tracker before executing** (D-17), and commit with
+   `db.commit()` (default `autoinc=True`). That call also saves
+   `masterPlaylists6.xml`. Never use `db.session.commit()` for PRB plans,
+   or a created playlist would be missing from the XML.
+3. **Special playlists are invisible.** `list_playlists` hides IDs
+   `100000` and `200000`, and every playlist action refuses them with
+   `NOT_FOUND`.
+4. **Folder delete is guarded by the plugin.** pyrekordbox deletes
+   descendants without asking, so the plan for `delete` lists every
+   descendant playlist and its track count. A non-empty folder needs
+   `recursive=true` in the action.
+5. **Relational fields follow RBE's rule** (survey): `Remixer` and
+   `OriginalArtist` get or create a `DjmdArtist` row by exact name (with
+   `db.add_artist`), and never rename a shared row. An artist row left with
+   no references is **not** deleted in v1. Deleting it would need RBE's
+   check across all six foreign keys, which is private API. The plan says
+   so in a warning.
+6. **Key** is set only to an existing `DjmdKey` row (a lookup, never a
+   create), and the plan carries the re-analysis warning (FR-24).
+   **Colour** is set only to an existing `DjmdColor` row, or `'0'` to
+   clear it.
+7. **New rows** get `ID = str(db.generate_unused_id(Table))` and
+   `UUID = str(uuid4())`, are added with `db.add()` so the tracker sees
+   them, and fill in the empty-value constants Rekordbox uses (survey)
+   rather than NULL.
+
+## 7. Data models (`models/`)
+
+All models are Pydantic v2 with `extra="forbid"`. Tool input and output
+JSON Schemas and `docs/tool-reference.md` are generated from them
+(NFR-07).
+
+### 7.1 `TrackQuery` (FR-10)
+
+All set fields are AND'd together. Values within a list field are OR'd.
+Text matching is a case- and accent-insensitive substring match.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `text` | `str?` | Every word must appear in title, artist, album or comment |
+| `title`, `artist`, `album`, `genre`, `label`, `comment` | `list[str]` | Substring match on that field |
+| `bpm_min`, `bpm_max` | `float?` | Inclusive |
+| `bpm_include_half_double` | `bool=false` | Also match ½× and 2× of the range |
+| `keys` | `list[str]` | Camelot (`8A`) or classic (`Am`, `A minor`, `G#m`, `Abm`). Enharmonic spellings are equal. Invalid values give `INVALID_INPUT` |
+| `compatible_with_key` | `str?` | Expands to the key's compatible set (§9.1) |
+| `rating_min`, `rating_max` | `int 0–5?` | |
+| `colours` | `list[str]` | Matched against colour names |
+| `my_tags_all`, `my_tags_any`, `my_tags_none` | `list[str]` | My Tag names |
+| `in_playlists` | `list[str]` | Playlist path `"Folder/Sub/Name"` or a unique name. An ambiguous name gives `AMBIGUOUS_PLAYLIST` listing the paths |
+| `not_in_any_playlist` | `bool=false` | |
+| `formats` | `list[Format]` | `mp3, mp4, m4a, flac, wav, aiff, unknown`, from `FileType` (§6.3). `m4a` covers AAC and ALAC, because both use `FileType` 4 |
+| `analysed` | `bool?` | Filter on the `Analysed` flag |
+| `added_after`, `added_before` | `date?` | |
+| `play_count_min`, `play_count_max` | `int?` | `play_count_max: 0` means never played |
+| `length_min_s`, `length_max_s` | `int?` | |
+| `track_ids`, `exclude_track_ids` | `list[str]` | |
+| `sort` | `list[SortSpec]` | Keys: `bpm, key, artist, title, added, rating, play_count, length`, each `asc` or `desc`. Default: `artist, title` |
+| `limit` | `int 1–page_size` | Default `page_size` |
+| `offset` | `int ≥0` | |
+
+### 7.2 Track views
+
+- **`TrackSummary`** (FR-12): `id, artist, title, bpm, key (camelot,
+  classic), genre, rating, colour, length_s, added, play_count`.
+- **`TrackDetail`** (FR-13): the summary fields plus `album, label,
+  composer, remixer, original_artist, comment, isrc, release_year,
+  track_no, disc_no, format, bitrate, sample_rate, path,
+  file_exists, file_created, analysed, my_tags, playlists (paths),
+  hot_cue_count, memory_cue_count, last_played, history_count`.
+- **`TrackPage`**: `total, offset, tracks: list[TrackSummary],
+  query_echo` (the normalised query, so Claude can show what it searched
+  for, FR-11).
+
+### 7.3 `Plan` (FR-50, FR-51)
+
+```text
+Plan
+  token: str              # secrets.token_urlsafe(16)
+  kind: PlanKind          # track_edit | my_tags | playlist | relink | remove | import | convert | restore
+  summary: str            # one line, e.g. "Set Genre = 'Deep House' on 37 tracks"
+  affected_count: int
+  changes: list[Change]   # first page_size only; the full list is kept server-side
+  skipped: list[Skip]     # {track_id, reason}: RBE SkipReason passed through (survey lists the values),
+                          # plus plugin reasons: already_in_playlist, not_in_playlist, key_not_found, colour_not_found
+  warnings: list[str]     # e.g. "Key may be overwritten by Rekordbox re-analysis"
+  needs_count_confirmation: bool   # affected_count > bulk_threshold
+  needs_file_delete_confirmation: bool
+  backs_up_share_files: bool       # D-19: remove, relink, convert
+  writes_enabled: bool
+  expires_at: datetime
+
+Change  {track_id?, label, field, before, after}   # label = "Artist – Title" or playlist path
+```
+
+### 7.4 Errors
+
+The server raises `ToolError(f"{code}: {message}")` (D-20). The tool
+result then has `is_error=True` and the text starts with the code. Error
+messages stay under 2,000 characters, because Claude Code keeps only the
+first and last 5,000 characters of a longer error. Codes, from
+`errors.py`:
+
+`REKORDBOX_RUNNING`, `WRITES_DISABLED`, `PLAN_NOT_FOUND`, `PLAN_EXPIRED`,
+`PLAN_STALE` (the library changed since planning), `CONFIRMATION_REQUIRED`,
+`NOT_FOUND`, `AMBIGUOUS_PLAYLIST`, `INVALID_INPUT`, `UNSUPPORTED_SCHEMA`,
+`LIBRARY_NOT_FOUND`, `LOCKED` (another writer holds the plugin or RBE
+lock), `FFMPEG_MISSING`, `WRITE_FAILED` (includes the backup ID to restore
+from). Any other exception is caught at the tool boundary, logged with its
+traceback to stderr, and re-raised as `ToolError("INTERNAL: …")`. The model
+never sees a bare "Error executing tool".
+
+**Mapping from upstream errors:** `RekordboxRunningError` and pyrekordbox's
+"Rekordbox is running" `RuntimeError` → `REKORDBOX_RUNNING`.
+`rekordbox_edit.errors.DatabaseBusyError` and `filelock.Timeout` →
+`LOCKED`. `rekordbox_edit.errors.InputError` → `INVALID_INPUT`. Everything
+else raised during apply → `WRITE_FAILED`.
+
+## 8. Tool catalogue
+
+Tool names are `verb_noun`. "R" means read-only and "P" means it creates
+a plan. `apply_plan` is the only tool that writes.
+
+**Output size:** Claude Code warns above 10,000 tokens per tool result and
+by default saves results over 25,000 tokens (or 50,000 characters) to a
+file instead of showing them inline. NFR-04's cap (50 rows, about 8 KB)
+keeps every response well below both limits. Responses that could grow
+(`check_library`, `list_playlists`, `get_library_stats`) are paged or
+depth-limited too.
+
+### 8.1 Status and search
+
+| Tool | R/P | FR | Input → Output | Backed by |
+| --- | --- | --- | --- | --- |
+| `get_library_status` | R | FR-01–03, NFR-10 | – → `{db_path, rekordbox_running, mode, writes_enabled, config_path, track_count, playlist_count, last_backup, schema_issues}` | PRB `get_rekordbox_pid`, adapter |
+| `search_tracks` | R | FR-10–12 | `TrackQuery` → `TrackPage` | index + `core/filter.py` |
+| `get_track` | R | FR-13 | `{track_id}` → `TrackDetail` | PRB reads |
+| `list_playlists` | R | FR-14 | `{under_path?, depth?}` → tree of `{id, path, kind: folder\|playlist\|smart, track_count}` | PRB `get_playlist` |
+| `get_playlist_tracks` | R | FR-14 | `{playlist, offset, limit}` → ordered `TrackPage` | PRB `get_playlist_contents` / `get_playlist_songs` (ordered by `TrackNo`) |
+| `list_my_tags` | R | FR-23 | – → tree of My Tag categories and tags, with counts | PRB `get_my_tag` |
+| `find_compatible_tracks` | R | FR-15 | `{track_id, bpm_tolerance_pct?, include_half_double?, extra: TrackQuery?}` → `TrackPage` plus a key relation per track | `core/keys.py` + filter |
+| `get_library_stats` | R | FR-16 | `{scope: TrackQuery?}` → counts by genre, key, BPM bucket (5 BPM), format, rating; never played; added in the last 30 days | `core/stats.py` |
+| `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, offset, limit}` → grouped findings | `core/duplicates.py`, filesystem `stat` |
+| `order_tracks` | R | FR-34 | `{track_ids \| playlist, mode: bpm_ramp\|harmonic, direction?, peak_at?, start_track_id?}` → `{ordered: [TrackSummary], transitions: [{from, to, key_relation, bpm_change_pct, clash}]}` | `core/ordering.py` |
+
+### 8.2 Plans
+
+Every plan tool takes **`track_ids`** (D-07). The skill gets the IDs from
+`search_tracks` first. To spare Claude from copying long ID lists, a plan
+tool may instead take `query: TrackQuery`. The server then resolves it to
+IDs at plan time and lists those IDs in the plan.
+
+| Tool | FR | Input | Executes with |
+| --- | --- | --- | --- |
+| `plan_track_edit` | FR-20, 21, 22, 24 | `{track_ids\|query, field, value}` or `{…, field, match, replace}` | RBE fields (`Title, Comment, ArtistName, AlbumName, ComposerName, Genre, Label, ISRC, TrackNo, DiscNo, ReleaseYear, Rating`): RBE `edit` (D-09). PRB fields (`Colour, Remixer, OriginalArtist, Key`): `writes_prb.py` |
+| `plan_my_tags` | FR-23 | `{track_ids\|query, add: [name], remove: [name], create_missing_in?: category}` | `writes_prb.py`: new `DjmdSongMyTag(ID=uuid4, UUID=uuid4, MyTagID, ContentID, TrackNo=None)`; new tags `DjmdMyTag(Attribute=0, ParentID=<section>, Seq=n+1)` with a 32-bit ID; sections use `Attribute=1, ParentID="root"` |
+| `plan_playlist_change` | FR-30–33, 35 | A `PlaylistAction` (discriminated union, §8.3) | PRB playlist functions |
+| `plan_relink` | FR-25 | `{track_ids\|query, match, replace, allow_missing=false, allow_mismatch=false}` | RBE `edit FolderPath` |
+| `plan_remove_tracks` | FR-43 | `{track_ids, delete_files=false}` | RBE `remove` |
+| `plan_import` | FR-44 | `{paths, recurse=false, playlist?}` | RBE `import_tracks` |
+| `plan_convert` | FR-45 | `{track_ids\|query, format_out, delete_originals: none\|…}` | RBE `convert` (needs FFmpeg; refuses to plan if FFmpeg is missing) |
+| `plan_restore` | FR-54 | `{backup_id}` | `safety/backup.py` |
+
+### 8.3 `PlaylistAction` variants
+
+| `action` | Fields | PRB call(s) |
+| --- | --- | --- |
+| `create` | `name, parent_path?, track_ids?` | `create_playlist` + `add_to_playlist` per track, in the given order |
+| `create_folder` | `name, parent_path?` | `create_playlist_folder` |
+| `create_smart` | `name, parent_path?, match: all\|any, conditions: [SmartCondition]` | `create_smart_playlist(name, SmartList(...))` |
+| `add_tracks` | `playlist, track_ids, position?` | `add_to_playlist(…, track_no)`. Tracks already in the list are skipped (reported) |
+| `remove_tracks` | `playlist, track_ids` | `remove_from_playlist` |
+| `reorder` | `playlist, ordered_track_ids` (must be a permutation of the current list) | `move_song_in_playlist`, run as the minimal sequence of moves |
+| `rename` | `playlist, new_name` | `rename_playlist` |
+| `move` | `playlist, new_parent_path?, position?` | `move_playlist` |
+| `delete` | `playlist` (a folder must be empty unless `recursive=true`) | `delete_playlist` |
+| `duplicate` | `playlist, new_name` | create + add |
+| `merge` | `sources: [playlist], target_name` | create + add, removing duplicates and keeping first-seen order |
+
+`SmartCondition = {property, operator, value, value2?, unit?}`.
+`property` and `operator` are the enums from `pyrekordbox.db6.smartlist`
+(`Property`, `Operator`), **minus `mixName`**, which pyrekordbox cannot map
+to a column. `core/smart.py` checks each combination against the same
+table pyrekordbox uses (`VALID_OPS`, copied into the survey) so the error
+comes back at plan time, not from `Condition.__post_init__` at apply time.
+More rules:
+
+- `IN_RANGE` needs `value2`. `IN_LAST` and `NOT_IN_LAST` need `unit`
+  (`month` is confirmed; TODO Q-15 for the others) and an integer `value`.
+- Dates are `YYYY-MM-DD`. Plain-language keys are converted to the stored
+  `ScaleName` spelling before the condition is built (`8A` → `Am`).
+- `myTag` values are given as My Tag names, converted to IDs, and then to
+  the **signed 32-bit form** Rekordbox writes (`id - 2**32` when
+  `id >= 2**31`; survey). pyrekordbox does not do this on write.
+  `grouping` values are given as colour names and converted to `ColorID`.
+- `bpm` values are given in real BPM and written as `round(bpm * 100)`,
+  with `unit="0"`, matching what Rekordbox writes (survey).
+- A round-trip test parses the two smart lists Rekordbox made in the
+  fixture ("Dance BPM", "Deep House Tagged"), rebuilds them from
+  `SmartCondition`s, and checks that the XML is the same apart from
+  attribute order.
+
+`writes_prb.py` builds a `SmartList(logical_operator=1|2)` and calls
+`add_condition(prop, operator, value_left, value_right, unit)` for each
+condition, then `create_smart_playlist(name, smart_list, parent)`. The plan
+for `create_smart` also runs `SmartList.filter_clause()` against the read
+handle, so the preview shows how many tracks match now.
+
+### 8.4 Apply and history
+
+| Tool | FR | Input → Output |
+| --- | --- | --- |
+| `apply_plan` | FR-51–56 | `{token, confirm_count?: int, confirm_delete_files?: bool}` → `{applied: int, skipped: [Skip], backup_id, change_id}` |
+| `list_backups` | FR-54 | – → `[{backup_id, created_at, reason, size}]` |
+| `list_changes` | FR-56 | `{offset, limit}` → `[{change_id, at, kind, summary, affected_count, backup_id}]` |
+
+## 9. Core algorithms (`core/`, pure)
+
+### 9.1 Keys (`keys.py`)
+
+- Parse Camelot (`1A`–`12B`) and classic (`Am`, `A minor`, `F#m`, `Gb`,
+  including enharmonics) into `Key(number 1–12, letter A|B)`. The
+  24-entry Camelot↔classic table lives in this module and has a test
+  for each entry.
+- `djmdKey` isn't a fixed table, and its notation varies by library
+  (survey): classic in one sample (with both `Abm` and `G#m`), Camelot in
+  the maintainer's (with a stray `3a`). Reading parses every row
+  case-insensitively, in either notation. Writing a key (FR-24) parses all
+  rows and picks the **most-used** row that means the requested `Key`, so
+  writes follow the library's own notation. If no row means that key, the
+  track is skipped with `key_not_found`; the plugin never creates key rows.
+- **Compatible** with `nX` means: `nX` itself, `(n±1)X` (with 12 wrapping
+  to 1), and `nY` (the relative major or minor).
+- `key_distance(a, b)` is the number of steps around the wheel, plus 1 if
+  the letter differs. This is used to score transitions.
+
+### 9.2 BPM
+
+- `bpm_compatible(a, b, tol_pct, half_double)` returns true if
+  `|a−b|/a ≤ tol`, or (when `half_double`) if the same holds against
+  `2b` or `b/2`.
+
+### 9.3 Ordering (`ordering.py`, FR-34, D-04)
+
+- **`bpm_ramp`**: sort by BPM. `direction` is `up` (default), `down`, or
+  `peak`. For `peak`, the BPM rises to position `peak_at` (default 70%)
+  and then falls, with tracks dealt alternately to each side. Ties are
+  broken by `key_distance` to the previous track, then by ID.
+- **`harmonic`**: a greedy chain. Start at `start_track_id` or the lowest
+  BPM. Each step picks the remaining track with the lowest
+  `cost = 3·key_distance + |Δbpm%|`, preferring tracks within
+  `bpm_tolerance_pct`, with ties broken by ID. The result is deterministic.
+- Each transition reports `key_relation` (`same`, `±1`, `relative`, or
+  `clash`) and `bpm_change_pct`. `clash` means the keys are not
+  compatible or the BPM is outside tolerance.
+
+### 9.4 Duplicates and untagged (`duplicates.py`)
+
+- **Duplicate key:** normalised `artist + title`. Normalising casefolds,
+  strips accents, removes `(Original Mix)`/`(Extended Mix)` only when
+  `strict=false`, and collapses whitespace. Tracks with the same resolved
+  path are also grouped. Each group lists format, bitrate, play count and
+  playlist count, so the user can choose which copy to keep.
+- **Untagged:** no artist, no genre, `BPM` of 0 or NULL, `KeyID` of
+  `'0'` or NULL, or `Analysed == 0`. Each finding says which of these
+  apply, so "not analysed yet" (fixed in Rekordbox) is kept apart from
+  "missing tags" (fixed with `plan_track_edit`).
+
+## 10. Safety model (`safety/`)
+
+### 10.1 Plan store
+
+- An in-process dict mapping token to `StoredPlan` (the full op list,
+  `Plan`, fingerprint, created_at). It holds at most 20 plans, evicting the
+  oldest. Plans expire after `plan_ttl_minutes`.
+- **The store is lost when the server restarts.** This is intended:
+  after a restart, Claude must plan again.
+
+### 10.2 `apply_plan` sequence
+
+1. Look up the token, or return `PLAN_NOT_FOUND` / `PLAN_EXPIRED`.
+2. `writes_enabled` must be true, or return `WRITES_DISABLED` (FR-03).
+3. Rekordbox must not be running (`get_rekordbox_pid()`), or return
+   `REKORDBOX_RUNNING` (FR-52). rekordbox-edit and `commit()` check again
+   themselves.
+4. Recompute the fingerprint and compare it to the plan's, or return
+   `PLAN_STALE` (FR-51).
+5. If the plan needs a count confirmation, `confirm_count` must equal
+   `affected_count` (FR-55). File deletes need
+   `confirm_delete_files=true` (FR-43). Otherwise return
+   `CONFIRMATION_REQUIRED`.
+6. Take the plugin write lock: `filelock` on `<data_dir>/write.lock`,
+   with a 5 s timeout (NFR-08), or return `LOCKED`. For PRB kinds, also
+   take RBE's `database_lock` (D-18). RBE kinds take it themselves.
+7. **Back up** the files listed in D-10, plus the `share/` files from D-19
+   for remove, relink and convert, to
+   `backups/<UTC timestamp>-<kind>/`, with a `backup.json` holding
+   reason, plan summary, the Rekordbox `DBVersion`, `local_usn`, and the
+   SHA-256 of each file. Then prune to `backup_keep` (FR-53).
+   - The copy is consistent because Rekordbox is closed and both locks are
+     held, so nothing else writes. `-wal` and `-shm` are copied **if they
+     exist**, and `backup.json` records which existed. Then step 4's
+     fingerprint is checked again; if it moved during the copy, the backup
+     is discarded and the call returns `PLAN_STALE`.
+   - If the free disk space is less than 2× the size of the backup, the
+     call fails before anything is written.
+8. Open a write handle and execute:
+   - RBE kinds: call the RBE function with `ops=` (D-09). It commits itself.
+     Ops it reports as `db_or_fs_changed` are passed back as `skipped`.
+   - PRB kinds: `RekordboxAgentRegistry.clear_buffer()` (D-17), run all ops
+     following §6.4, then `db.commit()` once. On any exception,
+     `db.rollback()`.
+   - Always: close the session, `engine.dispose()`, and clear the tracker's
+     `__update_history__`.
+9. If writing fails after a partial commit, return `WRITE_FAILED` with the
+   backup ID, and the skill offers `plan_restore`.
+10. Append to `changes.jsonl` (FR-56), discard the plan, and mark the read
+    handle stale.
+
+### 10.3 Restore (FR-54)
+
+`plan_restore` previews the backup's date, reason and file list, and
+warns if the backup's `DBVersion` differs from the live one (Rekordbox has
+been updated since). Applying it goes through the same steps 1–6: it first
+backs up the current state (reason `pre-restore`), then:
+
+1. Closes the read handle and disposes its engine, so no connection holds
+   the files open (needed on Windows).
+2. Copies each file to `<name>.restore-tmp` next to the live file, checks
+   its hash, then `os.replace`s it over the live file.
+3. **Deletes any live `-wal`/`-shm` that the backup didn't have.** A stale
+   WAL left next to a restored `master.db` would be replayed onto it and
+   corrupt it.
+4. Restores the backed-up `share/` files to their paths.
+5. Opens the result with a fresh handle and runs the schema check and a
+   track count. If that fails, it restores the `pre-restore` backup the
+   same way and returns `WRITE_FAILED`.
+
+Rekordbox's own backups are never touched.
+
+### 10.4 Change log and privacy (NFR-11)
+
+`changes.jsonl` is local user data. It may contain titles and values,
+because it is the undo history. Debug logs (off by default) may contain
+paths and titles; the normal stderr log contains only counts, IDs and
+error codes.
+
+## 11. Skills
+
+Each `SKILL.md` has frontmatter (`name`, `description`, and
+`argument-hint` where useful), names the FRs it implements, and lists the
+tools it uses. Skills describe the workflow only; no rule depends on a
+skill being followed (requirements §1.7).
+
+| Skill | Command | Flow |
+| --- | --- | --- |
+| `find` (FR-60, FR-11) | `/rekordbox:find <request>` | Turn the request into a `TrackQuery` (with a mapping guide for phrases like "unplayed", "this year", "around 124", "in A minor", "mixes with X"), call `search_tracks`, show `query_echo` and the results, and offer to refine the search or make a playlist. |
+| `edit` (FR-61) | `/rekordbox:edit <request>` | Resolve the tracks, call `plan_track_edit` or `plan_my_tags`, show the changes table and warnings, ask "Apply?", then call `apply_plan` and report the backup ID. |
+| `playlist` (FR-62) | `/rekordbox:playlist <request>` | Use `list_playlists` to resolve paths, then plan the action, show it, and apply after confirmation. |
+| `prep-set` (FR-63) | `/rekordbox:prep-set <brief>` | Ask about length, BPM range, style, and where to save. Search, choose tracks to fill the length (summing `length_s`), run `order_tracks`, show transitions and clashes, then plan a playlist `create` and apply after confirmation. |
+| `clean-tags` (FR-64) | `/rekordbox:clean-tags [scope]` | Find common patterns (`(Original Mix)`, double spaces, trailing spaces, ALL CAPS, `feat.` variants, missing genre). Propose one `plan_track_edit` per pattern and apply each after confirmation. |
+| `health-check` (FR-65) | `/rekordbox:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
+
+The shared skill text says: always show the plan before applying; never
+pass `confirm_count` without the user stating the number or clearly
+agreeing to it; if `WRITES_DISABLED` or `REKORDBOX_RUNNING` comes back,
+explain how to fix it and stop.
+
+## 12. Test fixture (FR-70–74, D-03)
+
+### 12.1 `scripts/make_fixture.py`
+
+`make setup` runs `uv sync` and then `make fixture`. If no library is
+found, it prints a notice and still succeeds.
+
+**Interim fixture (2026-12-07, until T2):** `tests/fixtures/master.db` is
+an unencrypted `copy_unlocked` of the maintainer's *whole* library (5,520
+tracks), next to a copy of `masterPlaylists6.xml`. It includes the two
+smart playlists and 4 My-Tagged tracks that the maintainer made in
+Rekordbox for testing. `make_fixture.py` must always sample these.
+`tests/fixtures/source/` is never opened in place (survey, "Opening a copy
+changes it"). The encrypted source
+copy is in `tests/fixtures/source/`. All of it is git-ignored. T2
+replaces this with the sampled fixture and adds `manifest.json`. Until
+then, integration tests may run against the full copy, but must not
+assert exact counts.
+
+1. **Copy the source files** (`master.db`, `-wal`, `-shm`,
+   `masterPlaylists6.xml`) to a temporary folder, and open that copy with
+   the key (FR-71). The live files are never opened. All three DB files
+   must be copied together. Copying `master.db` without its `-wal` loses
+   recent commits, and leaving an old `-wal` in the target folder corrupts
+   the copy (RBE research). If Rekordbox is running, the copy may catch a
+   write halfway through, so the script retries once and then warns, and
+   still works (FR-71).
+2. **Choose tracks**, seeded (default seed `1`, N=`50`). First pick for
+   coverage: at least one track per `FileType` present, per rating 0–5
+   present, and per key (up to 24). Then at least 5 tracks in playlists,
+   3 with My Tags, 3 with cues, and one duplicate pair if the library has
+   one. Fill the rest at random.
+3. **Create the target** `tests/fixtures/master.db` as plain SQLite with
+   the reflected schema of every table, using the same approach as
+   pyrekordbox's `copy_unlocked`.
+4. **Copy rows:**
+   - **In full** (small reference tables): `agentRegistry`,
+     `djmdProperty`, `djmdKey`, `djmdColor`, `djmdCategory`,
+     `djmdMenuItems`, `djmdSort`, `djmdMyTag`, `djmdDevice`.
+   - **Referenced by the chosen tracks:** `djmdContent` rows, plus their
+     `djmdArtist` (all artist roles), `djmdAlbum`, `djmdGenre`,
+     `djmdLabel`, `djmdCue`, `contentCue`, `contentFile`, `djmdSongMyTag`,
+     `djmdSongPlaylist`, and `djmdSongHistory` with its `djmdHistory`
+     parents.
+   - **Playlists:** those containing a chosen track, plus their ancestor
+     folders, plus every smart playlist (they have no member rows).
+   - **Left empty:** sampler, hot cue bank lists, related tracks, cloud
+     tables, and anything not listed above.
+5. Write a filtered `masterPlaylists6.xml` next to the database, holding
+   only the playlists that were kept.
+6. Write `tests/fixtures/manifest.json` with: seed, N, created_at,
+   pyrekordbox and rekordbox-edit versions, DB version, schema hash
+   (SHA-256 of sorted `table.column:type`), and row counts per table
+   (FR-73).
+7. **Self-check:** open the fixture with
+   `Rekordbox6Database(path, unlock=False)`, run RBE `search` and the
+   plugin's index build, and compare the counts to the manifest.
+
+Audio and ANLZ files are **not** copied. `FolderPath` still points at the
+real files on the developer's machine.
+
+The manifest also records, for Q-03, the full column values (minus names)
+of every `djmdMyTag` and `djmdSongMyTag` row in the fixture: `Attribute`,
+`ParentID` shape, the ID format (integer string or UUID), and whether
+`TrackNo` is set. T15 reads these instead of guessing. It also records
+the `djmdKey` spellings and the maximum `Rating`, so a library that
+differs from the survey shows up.
+
+### 12.2 Test strategy (NFR-06)
+
+| Layer | What | Runs in CI? |
+| --- | --- | --- |
+| Unit | `core/` (keys table, compatibility, ordering, filters on hand-built `IndexedTrack`s, duplicate normalisation, smart-condition validation), `models/`, `safety/` (plan store expiry, fingerprint compare, backup and prune on temp files, confirmation logic) | Yes |
+| Integration | `library/` and `tools/` against a temp copy of the fixture: index build, every read tool, every plan kind, every `apply_plan` path (success, stale, running, disabled, count required), and backup/restore round trips. Rekordbox-running is simulated by patching `get_rekordbox_pid`. | No. These tests are skipped with a message when there is no fixture (FR-74) |
+| MCP | Start the server in-process with the SDK's test client. List the tools, and check the schemas match `docs/tool-reference.md`. Run one call per tool group against the fixture. | Tool listing: yes. Calls: fixture only |
+| Manual | Apply real changes to a backed-up copy of the full library, then open it in Rekordbox and check it. Done once per release. | No |
+
+**Contract tests** (`tests/integration/test_upstream_contract.py`) pin
+upstream behaviour the design relies on. They fail loudly on a version
+bump:
+
+- RBE `edit`/`remove`/`import_tracks`/`convert` accept `dry_run=` and
+  `ops=`, and return `db_or_fs_changed` for an op whose row changed after
+  planning (D-09).
+- RBE writes advance `local_usn`, and `db.commit()` does too (fingerprint, §6.1).
+- `db.commit()` saves `masterPlaylists6.xml` after `create_playlist`.
+- No PRB plan calls `commit` more than once (D-16).
+- `RekordboxAgentRegistry` buffer is empty after each apply (D-17).
+- `delete_playlist` on a folder deletes its descendants, so the guard in
+  §6.4 rule 4 is still needed.
+- The driver sends no `BEGIN` for a `SELECT` (RBE research). If this
+  changes, the "no retry needed" assumption must be revisited.
+- The `djmdKey` rows parse completely with `core/keys.py`.
+
+Tests that need missing files point `FolderPath` at nonexistent paths in
+their temp copy. Convert and import tests mock RBE at the adapter
+boundary; end-to-end audio tests are out of v1.
+
+**No fixture data in committed files** (FR-72): tests assert on counts,
+IDs taken from the manifest, and structure, and there are no snapshot
+files with titles. `scripts/check_no_tracked_db.py` fails if git tracks
+any `*.db` file or anything under `tests/fixtures/`.
+
+### 12.3 `make check`
+
+`ruff check` → `ruff format --check` → `mypy --strict src` →
+`pytest --cov` (fails under 85% line coverage for `core/` and `safety/`)
+→ `gen_tool_reference.py --check` → `check_no_tracked_db.py`.
+
+## 13. Build plan
+
+One task per PR, each aiming for fewer than about 400 changed lines.
+Every task ends with `make check` passing.
+
+| # | Task | Implements |
+| --- | --- | --- |
+| T1 | Scaffold: pyproject (pins, `.python-version`), Makefile, ruff/mypy/pytest config, `.claude-plugin/plugin.json` (D-14 env), MCP server stub on `MCPServer` with `get_library_status` returning a constant and the `ToolError` boundary (D-20), `check_no_tracked_db.py`, CI (unit tests only, macOS + Windows), LICENSE, CLAUDE.md. **Install the plugin locally from a marketplace folder and measure the cold and warm start times** | D-02, D-05, D-12–15, D-20, NFR-05, 06, 09 |
+| T2 | `make_fixture.py` + manifest + `make setup`. **Confirm the survey's values against the fixture** (BPM ×100, Rating 0–5, StockDate, key notation), record the My Tag row shapes for Q-03, and update §6.3 | FR-70–74 |
+| T3 | Adapter: session, fingerprint, schema check, config; full `get_library_status` | FR-01–03, NFR-10, D-11 |
+| T4 | Index + `TrackQuery` + `core/filter.py` + `core/keys.py`; `search_tracks`, `get_track` | FR-10, 12, 13, NFR-03, 04 |
+| T5 | `find` skill | FR-11, FR-60 |
+| T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags` | FR-14 |
+| T7 | Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
+| T8 | `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
+| T9 | `plan_playlist_change`: create, create_folder, add, remove (own implementation, D-16), reorder, rename, move, delete (folder guard) + the `playlist` skill | FR-30–32, 62, D-16 |
+| T10 | `find_compatible_tracks`, `order_tracks` | FR-15, 34 |
+| T11 | `prep-set` skill | FR-63 |
+| T12 | `plan_track_edit` for PRB fields (Colour, Remixer, OriginalArtist, Key) | FR-22, 24 |
+| T13 | Smart playlists, duplicate, merge | FR-33, 35 |
+| T14 | `check_library`, `get_library_stats` + the `health-check` skill | FR-16, 40–42, 65 |
+| T15 | `plan_my_tags` (after Q-03) | FR-23 |
+| T16 | `plan_relink`, `plan_remove_tracks`, `plan_import`, plus `share/` file backup and restore (D-19) | FR-25, 43, 44, D-19 |
+| T17 | `clean-tags` skill | FR-64 |
+| T18 | `plan_convert` | FR-45 |
+| T19 | Tool reference generation in CI, install docs, release packaging (Q-06) | NFR-07, 09 |
+
+Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
+playlists** (T7–T11). **M3, full v1** (T12–T19).
+
+## 14. Open questions
+
+| ID | Question | Settled in |
+| --- | --- | --- |
+| Q-06 | Distribution: a plugin marketplace repo, or a GitHub install? | T19 |
+| Q-14 | Does `rekordboxAgent` write to `master.db` while the Rekordbox app is closed (cloud sync)? If it does, `apply_plan` must refuse while it runs, not just warn (D-22). | T7, by watching `local_usn` and file mtimes with only the agent running |
+| Q-15 | SmartList XML: `month` is confirmed for `IN_LAST`. Which other units exist (`day`? `week`? `year`?)? | T13: make a "last 7 days" smart list in Rekordbox and re-copy |
+
+**Settled in v0.2:** Q-04 (BPM is ×100), Q-08 (*revised 2026-12-07:*
+`ScaleName` notation varies by library, so both are parsed), Q-09
+(`StockDate` is "Date Added"; DB version is `djmdProperty.DBVersion`),
+Q-10 and Q-16 (checked on the maintainer's library 2026-12-07: UI colour
+names; Rating is 0–5), Q-03 (`djmdSongMyTag` rows from Rekordbox: uuid4 `ID`,
+NULL `TrackNo`, one USN per row), and the BPM half of Q-15 (×100,
+`ValueUnit="0"`),
+Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
+
+## 15. Traceability
+
+| Requirement | Where |
+| --- | --- |
+| FR-01–03 | §5, §6.1–6.2, `get_library_status`, T3 |
+| FR-10–13 | §6.3, §7.1–7.2, `search_tracks`, `get_track`, `find` skill, T4–T5 |
+| FR-14 | `list_playlists`, `get_playlist_tracks`, T6 |
+| FR-15, FR-34 | §9.1–9.3, `find_compatible_tracks`, `order_tracks`, T10 |
+| FR-16, FR-40–42 | §9.4, `get_library_stats`, `check_library`, T14 |
+| FR-20–22, FR-24 | `plan_track_edit`, T8, T12 |
+| FR-23 | `plan_my_tags`, `list_my_tags`, T15 |
+| FR-25, FR-43–45 | `plan_relink`, `plan_remove_tracks`, `plan_import`, `plan_convert`, T16, T18 |
+| FR-30–33, FR-35 | §8.3, `plan_playlist_change`, T9, T13 |
+| FR-50–56 | §10, `apply_plan`, `plan_restore`, `list_backups`, `list_changes`, D-17–19, D-21, T7 |
+| FR-60–65 | §11, T5, T8, T9, T11, T14, T17 |
+| FR-70–74 | §12, T2 |
+| NFR-01 | No network code. Only the local DB and filesystem are used |
+| NFR-02 | Python 3.11+. macOS and Windows paths via pyrekordbox and platformdirs |
+| NFR-03, 04 | §6.3, §5 `page_size` |
+| NFR-05 | §4 dependencies, §3 adapter rule |
+| NFR-06 | §12.2–12.3 |
+| NFR-07 | §7, `gen_tool_reference.py` |
+| NFR-08 | §10.2 step 6, D-18, §6.1 threading |
+| NFR-09 | §4 manifest (uv, D-14) |
+| NFR-10 | §6.2 |
+| NFR-11 | §5 `debug_log`, §10.4 |
+| NFR-12 | D-14, §4 manifest notes |
+| NFR-13 | D-20, §7.4 |
+| FR-57 | D-21, T7 |

@@ -1,0 +1,40 @@
+# CLAUDE.md
+
+A Claude Code plugin (`rekordbox`) whose MCP server edits a local Rekordbox
+6/7 library. The spec is the source of truth: read
+[docs/specification.md](docs/specification.md) before changing behaviour,
+and cite the FR/NFR/D IDs a change implements.
+
+## Commands
+
+- `make setup`: `uv sync` (and, from T2, build the test fixture)
+- `make check`: ruff, ruff format check, mypy strict, pytest with coverage,
+  and the tracked-database check. Must pass before every commit.
+- `make test-unit`: unit tests only (what CI runs)
+
+## Rules that are easy to break
+
+- **Only `src/claude_rekordbox/library/` imports `pyrekordbox` or
+  `rekordbox_edit`.** Ruff rule TID251 enforces it.
+- **Nothing prints to stdout** in the server; stdout is the MCP transport.
+  Log to stderr (D-12).
+- **Every expected failure is a `PluginError(ErrorCode, msg)`**; tools are
+  wrapped in `tool_boundary`, which turns it into a coded `ToolError` (D-20).
+- **`apply_plan` is the only tool that writes.** Every other tool is
+  annotated read-only.
+- **mcp 2.x types use snake_case attributes** (`is_error`,
+  `structured_content`, `read_only_hint`).
+- Library facts come from [docs/library-survey.md](docs/library-survey.md).
+  If you rely on a new upstream behaviour, verify it and add it there first.
+
+## Real library data
+
+- Never open, copy from, or write to the user's live library
+  (`~/Library/Pioneer/rekordbox/`) except through the fixture procedure in
+  spec §12.1.
+- `tests/fixtures/` holds a full copy of the maintainer's library. It is
+  git-ignored and must never be committed, quoted in tests, or sent
+  anywhere. Tests assert on structure and counts, not titles or paths
+  (FR-72).
+- Never open `tests/fixtures/source/` in place: opening a copy with
+  pyrekordbox merges and deletes its WAL files. Copy it to a temp dir first.

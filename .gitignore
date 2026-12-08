@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+# Never commit a Rekordbox library or backups
+*.db
+*.db-*
+backups/
+# Test DB is built locally from the user's library at setup; never commit (D-03)
+tests/fixtures/
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

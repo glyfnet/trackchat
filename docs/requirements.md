@@ -1,0 +1,138 @@
+# Requirements: claude-rekordbox
+
+Status: **draft for review**. Each requirement has a stable ID that the
+spec and every later task refer to. Priority: **M** = must have for v1,
+**S** = should have, **C** = could have.
+"Backed by" names the library feature it depends on (see
+[library-survey.md](library-survey.md)); RBE = rekordbox-edit, PRB = pyrekordbox 0.4.4.
+
+## 1. Functional requirements
+
+### 1.1 Library connection
+
+| ID | P | Requirement | Backed by |
+| --- | --- | --- | --- |
+| FR-01 | M | Find and open the user's local Rekordbox 6/7 library with no configuration, and allow a path override. | PRB `Rekordbox6Database()` |
+| FR-02 | M | Report library status: database path, Rekordbox running yes/no, track count, playlist count, and the time of the last backup. | PRB (`get_rekordbox_pid`) |
+| FR-03 | M | Open read-only by default. Write tools are refused unless the server was started with writes enabled. | plugin |
+
+### 1.2 Search and browse
+
+| ID | P | Requirement | Backed by |
+| --- | --- | --- | --- |
+| FR-10 | M | Search tracks with a structured query: text (title, artist, album, comment), genre, label, BPM range, key (including compatible keys), rating, colour, My Tag, playlist membership, file format, date added, play count, and length. | RBE `search` for the base filters; PRB ORM queries for the rest |
+| FR-11 | M | Natural-language search: a skill teaches Claude to turn a request such as "unplayed deep house over 122 BPM I added this year" into an FR-10 query, and to state the query it used. | skill + FR-10 |
+| FR-12 | M | Results are small summaries (ID, artist, title, BPM, key, genre, rating, colour, length), paged, with a total count. Never return the whole library. | plugin |
+| FR-13 | M | Get full detail for one track, including cues, My Tags, the playlists it is in, and play history. | PRB |
+| FR-14 | M | List the playlist tree (folders, playlists, smart playlists) and the tracks in a playlist, in order. | PRB `get_playlist`, `get_playlist_contents` |
+| FR-15 | S | Find harmonically compatible tracks for a given track (Camelot ±1 and relative major/minor, within a BPM tolerance). | plugin logic over FR-10 |
+| FR-16 | S | Library stats: counts by genre, key, BPM bucket, format, and rating; tracks never played; recently added. | PRB |
+
+### 1.3 Edit track info
+
+| ID | P | Requirement | Backed by |
+| --- | --- | --- | --- |
+| FR-20 | M | Set a field on one or many tracks: Title, Artist, Album, Composer, Genre, Label, Comment, ISRC, Track No, Disc No, Release Year, Rating. | RBE `edit` |
+| FR-21 | M | Find and replace inside a field across many tracks (for example, strip " (Original Mix)"). | RBE `edit` match/replace |
+| FR-22 | S | Set track colour, remixer and original artist. | PRB ORM (`ColorID`, `RemixerID`, `OrgArtistID`) |
+| FR-23 | S | Add and remove My Tags on tracks, and create My Tags. | PRB ORM (`DjmdMyTag`, `DjmdSongMyTag`; no helper, see Q-03) |
+| FR-24 | C | Set musical key by hand. Warn that Rekordbox re-analysis may overwrite it. | PRB ORM (`KeyID`) |
+| FR-25 | S | Relink tracks to moved files (folder find and replace) with RBE's missing-file and duration checks. | RBE `edit FolderPath` |
+
+### 1.4 Playlists
+
+| ID | P | Requirement | Backed by |
+| --- | --- | --- | --- |
+| FR-30 | M | Create a playlist, optionally inside a folder, from a list of track IDs or from a search. | PRB `create_playlist`, `add_to_playlist` |
+| FR-31 | M | Add tracks to and remove tracks from a playlist, and reorder tracks. | PRB `add_to_playlist`, `remove_from_playlist`, `move_song_in_playlist` |
+| FR-32 | M | Create, rename, move and delete playlists and folders. | PRB `create_playlist_folder`, `rename_playlist`, `move_playlist`, `delete_playlist` |
+| FR-33 | S | Create a smart (intelligent) playlist from conditions. | PRB `create_smart_playlist` + `SmartList` |
+| FR-34 | S | Order a playlist for a set, either by BPM ramp or by harmonic mixing path. Ordering is a pure, tested function. | plugin |
+| FR-35 | C | Duplicate a playlist, and merge playlists without duplicating tracks. | PRB |
+
+### 1.5 Library hygiene
+
+| ID | P | Requirement | Backed by |
+| --- | --- | --- | --- |
+| FR-40 | M | Find tracks whose audio file is missing on disk. | PRB `FolderPath` + filesystem |
+| FR-41 | S | Find likely duplicates (same normalised artist+title, or same file), and show the format, bit rate, and playlists of each copy. | plugin over PRB |
+| FR-42 | S | Find tracks with missing tags (no genre, no artist, no BPM or key analysis). | PRB |
+| FR-43 | S | Remove tracks from the collection. Deleting the files as well needs a separate, explicit confirmation. | RBE `remove` |
+| FR-44 | S | Import files or folders into the collection, optionally into a playlist. | RBE `import_tracks` |
+| FR-45 | C | Convert audio formats (for example FLAC to AIFF for older CDJs) and keep cues. Requires FFmpeg. | RBE `convert` |
+
+### 1.6 Safety and undo
+
+| ID | P | Requirement | Backed by |
+| --- | --- | --- | --- |
+| FR-50 | M | Every write tool has a preview mode and runs in it by default. The preview lists every affected track with its before/after values. | RBE dry run; plugin for direct PRB writes |
+| FR-51 | M | Applying a change requires the token from the matching preview, so Claude cannot apply a change the user hasn't seen. A preview token expires if the library changes. | plugin |
+| FR-52 | M | Refuse every write while Rekordbox is running, with a clear message. Never bypass these checks. | RBE `RekordboxRunningError`, PRB `commit()` |
+| FR-53 | M | Copy master.db (and its WAL/SHM files) and masterPlaylists6.xml to a timestamped backup folder before each applied write batch. For writes that delete or rewrite analysis or artwork files (remove, relink, convert), also back up those files. Keep the last N backups (N is configurable, default 20). | plugin |
+| FR-54 | M | Restore the library from a chosen plugin backup (only while Rekordbox is closed). | plugin |
+| FR-55 | M | Writes that touch more than a threshold number of tracks (default 50) need explicit confirmation of the count. | plugin |
+| FR-56 | S | Keep a local change log (what changed, when, which backup) that the user can list. | plugin |
+| FR-57 | S | The plugin ships a hook that stops Claude's own file tools from changing the plugin config (including `writes_enabled`), the Rekordbox database files, or the plugin's backups. | Claude Code `PreToolUse` hook |
+
+### 1.7 Skills (workflows)
+
+| ID | P | Skill | Purpose |
+| --- | --- | --- | --- |
+| FR-60 | M | `find` | Natural-language search (FR-11) |
+| FR-61 | M | `edit` | Edit track info by conversation, with the preview then apply loop |
+| FR-62 | M | `playlist` | Create and manage playlists |
+| FR-63 | S | `prep-set` | Build a set: pick tracks by style, length and BPM range, order them (FR-34), and write a playlist |
+| FR-64 | S | `clean-tags` | Guided tag cleanup (common junk patterns, casing, missing genres) |
+| FR-65 | S | `health-check` | Missing files, duplicates, untagged tracks (FR-40–42) |
+
+Skills only explain workflows. Every rule (thresholds, confirmations,
+validation) is enforced by the server.
+
+### 1.8 Test fixtures
+
+| ID | P | Requirement | Backed by |
+| --- | --- | --- | --- |
+| FR-70 | M | Developer setup (`make setup`) builds the test database by running `scripts/make_fixture.py`, which reads a small sample from the local library: N tracks (default 50, chosen to cover every file format, key and rating present) plus every row they reference (artist, album, genre, label, key, colour, My Tags, cues, playlists and folders that contain them, history). It writes an **unencrypted** SQLite master.db with the full Rekordbox schema to `tests/fixtures/master.db`. | PRB `Rekordbox6Database()`, schema reflection as in `copy_unlocked` |
+| FR-71 | M | The script only reads the source library. It opens a copy, never the live file, and works while Rekordbox is running. | plugin |
+| FR-72 | M | The fixture is **never committed**: `tests/fixtures/` is git-ignored, and a check in `make check` fails if any `.db` file is tracked. Test snapshots and other committed test files must not contain fixture data such as track names or paths; tests assert on structure and counts instead. | plugin, git |
+| FR-73 | M | Tests open the fixture with `Rekordbox6Database(path=..., unlock=False)`, always working on a temp copy (the same pattern rekordbox-edit uses). The script also writes a manifest (Rekordbox version, schema hash, row counts, seed) that tests check against. | PRB, pytest |
+| FR-74 | M | If no fixture exists (no Rekordbox library on the machine, or in CI), integration tests are **skipped with a clear message** and unit tests still run. `make fixture` rebuilds the fixture on demand, and the same seed picks the same tracks. | pytest |
+
+## 2. Non-functional requirements
+
+| ID | Requirement |
+| --- | --- |
+| NFR-01 | **Local only.** No network calls at runtime. Library data goes no further than the Claude conversation. |
+| NFR-02 | **Platforms:** macOS and Windows, Rekordbox 6 and 7, Python 3.11+. |
+| NFR-03 | **Performance:** search over a 20,000-track library returns in under 2 s. Server start-up takes under 3 s. |
+| NFR-04 | **Small outputs:** tool responses are capped (default 50 rows, about 8 KB) and paged. |
+| NFR-05 | **Pinned upstream versions:** exact versions of rekordbox-edit (0.13.3) and pyrekordbox (0.4.4, the version rekordbox-edit pins). All library calls go through one adapter module. |
+| NFR-06 | **Testing:** unit tests for pure logic (query building, ordering, key compatibility). Integration tests against the locally built fixture (FR-70–74), never the live library. CI runs unit tests only. `make check` runs lint, type checks and tests, and must pass. |
+| NFR-07 | **Typed contracts:** every tool's input and output is a Pydantic model, and the tool reference is generated from those models. |
+| NFR-08 | **One writer:** only one write operation at a time, under a lock, through a single shared `Rekordbox6Database` handle (D-01). |
+| NFR-09 | **Easy install:** install the plugin, and dependencies are fetched automatically (`uvx`/`uv`). FFmpeg is needed only for convert. |
+| NFR-10 | **Clear failures:** an unknown Rekordbox schema or version puts the server in read-only mode with an explanation. |
+| NFR-11 | **Privacy:** logs never contain file paths or track names unless debug logging is turned on. |
+| NFR-12 | **Survives plugin updates:** nothing is written inside the installed plugin folder. The venv goes in Claude Code's plugin data folder; config, backups and the change log go in the user data folder, so they also survive an uninstall. |
+| NFR-13 | **Errors reach Claude:** every failure the server expects comes back as a tool error with a stable code, never as a generic "Error executing tool". |
+
+## 3. Decisions
+
+| ID | Decision |
+| --- | --- |
+| D-01 | Use **rekordbox-edit + pyrekordbox only**; rbox is not used. rekordbox-edit handles track edits, import, remove and convert; pyrekordbox handles playlists, smart playlists, My Tags, colour and key. (Was Q-01.) |
+| D-02 | **MIT licence** for the plugin; both dependencies are MIT. (Was Q-02.) |
+| D-03 | The test database is **built during developer setup** by sampling the local library (FR-70–74). It is **never committed to git**. Because it never leaves the machine, it isn't anonymised. (Was Q-05.) |
+| D-04 | No "energy" ordering: set ordering is BPM and harmonic only. (Was Q-07.) |
+
+## 4. Open questions
+
+The spec's decision log tracks these ([specification.md §14](specification.md)).
+
+| ID | Question | Notes |
+| --- | --- | --- |
+| Q-06 | Distribution: a plugin marketplace repo, or install from GitHub? | |
+
+Settled (see the survey): Q-04, where `DjmdContent.BPM` is BPM × 100, and
+Q-03, where the My Tag row shapes were read from rows Rekordbox wrote in the
+maintainer's library.

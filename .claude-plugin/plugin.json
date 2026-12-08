@@ -1,0 +1,25 @@
+{
+  "name": "rekordbox",
+  "version": "0.1.0",
+  "description": "DJ library prep for your local Rekordbox library: search, tag fixes, playlists. Not affiliated with AlphaTheta or Pioneer DJ.",
+  "author": {
+    "name": "Eric Greene"
+  },
+  "license": "MIT",
+  "mcpServers": {
+    "rekordbox": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--project",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "--frozen",
+        "--quiet",
+        "claude-rekordbox"
+      ],
+      "env": {
+        "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv"
+      }
+    }
+  }
+}

@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "claude-rekordbox"
+version = "0.1.0"
+description = "Claude Code plugin for DJ library prep on a local Rekordbox 6/7 library"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11,<3.14"
+# Exact pins (NFR-05). pyrekordbox must equal rekordbox-edit's own pin.
+dependencies = [
+    "rekordbox-edit==0.13.3",
+    "pyrekordbox==0.4.4",
+    "mcp==2.3.0",
+]
+
+[project.scripts]
+claude-rekordbox = "claude_rekordbox.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9,<10",
+    "pytest-cov>=7,<8",
+    "ruff>=0.12,<1",
+    "mypy>=1.15,<2",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/claude_rekordbox"]
+
+# --- ruff -------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "TID", "RUF"]
+
+# Only library/ may import the Rekordbox libraries (spec §3, NFR-05).
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pyrekordbox".msg = "Only claude_rekordbox.library may import pyrekordbox (spec §3)."
+"rekordbox_edit".msg = "Only claude_rekordbox.library may import rekordbox_edit (spec §3)."
+
+[tool.ruff.lint.per-file-ignores]
+"src/claude_rekordbox/library/**" = ["TID251"]
+"scripts/make_fixture.py" = ["TID251"]
+"tests/integration/**" = ["TID251"]
+
+# --- mypy -------------------------------------------------------------------
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pyrekordbox.*", "rekordbox_edit.*"]
+ignore_missing_imports = true
+
+# --- pytest -----------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: needs the local fixture at tests/fixtures/master.db (FR-74)",
+]
+
+[tool.coverage.run]
+source = ["claude_rekordbox"]
+branch = true
