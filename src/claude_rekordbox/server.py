@@ -21,7 +21,7 @@ from claude_rekordbox.models.query import TrackQuery
 from claude_rekordbox.models.status import LibraryStatus
 from claude_rekordbox.models.track import TrackDetail, TrackPage
 from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import playlists, safety, search
+from claude_rekordbox.tools import edit, playlists, safety, search
 from claude_rekordbox.tools.status import library_status
 
 log = logging.getLogger("claude_rekordbox")
@@ -138,6 +138,25 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     async def list_my_tags() -> MyTagTree:
         """My Tag sections and their tags, with how many tracks carry each tag."""
         return await rt.run(playlists.list_my_tags, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_track_edit(
+        field: str,
+        value: str | None = None,
+        match: str | None = None,
+        replace: str | None = None,
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+    ) -> Plan:
+        """Preview a change to one field on many tracks; nothing is written. Fields:
+        Title, Comment, ArtistName, AlbumName, ComposerName, Genre, Label, ISRC, TrackNo,
+        DiscNo, ReleaseYear, Rating (0-5). Give value to set it, or match + replace to
+        replace text inside it. Target tracks with track_ids (from search_tracks) or a
+        query (every match, ignoring limit). Show the plan to the user, then apply_plan."""
+        return await rt.run(
+            edit.plan_track_edit, rt, field, value, match, replace, track_ids, query
+        )
 
     @server.tool(annotations=WRITES)
     @tool_boundary

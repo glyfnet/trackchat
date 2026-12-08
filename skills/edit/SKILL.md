@@ -1,0 +1,76 @@
+---
+name: edit
+description: Edit track info in the user's Rekordbox library by conversation, such as "set the genre of these to Deep House", "strip (Original Mix) from my titles" or "rate the tracks in my Warmup playlist 4 stars". Always previews first and writes only after the user agrees. Use when the user asks to change, fix, rename, retag or rate tracks in Rekordbox.
+argument-hint: <what to change>
+---
+
+# Edit track info (FR-61)
+
+Every change is two steps: a plan tool returns a preview and a token, the
+user agrees, then `apply_plan(token)` writes it. The server enforces the
+rules; follow them anyway so the user is never surprised.
+
+Tools: `get_library_status`, `search_tracks`, `get_track`,
+`plan_track_edit`, `apply_plan`, `list_changes`, `plan_restore`,
+`plan_my_tags` (if available).
+
+## Steps
+
+1. **Check the library.** Call `get_library_status` once per conversation.
+   - `writes_enabled: false`: you can still make the plan and show it, but
+     tell the user that applying needs `writes_enabled = true` in the
+     config file at `config_path`, which they edit themselves. Never edit
+     that file for them.
+   - `rekordbox_running: true`: say Rekordbox must be closed before the
+     change is applied.
+2. **Find the tracks.** Use `search_tracks` (see the find skill's mapping)
+   and show the user which tracks you mean. If the request names one track,
+   confirm it is the right one.
+3. **Plan.** Call `plan_track_edit` with the field and either:
+   - `value` to set the field, for example `{"field": "Genre", "value":
+     "Deep House", "track_ids": [...]}`, or
+   - `match` and `replace` to replace text inside it, for example
+     `{"field": "Title", "match": " (Original Mix)", "replace": "",
+     "query": {"title": ["(original mix)"]}}`.
+   Pass `track_ids` from the search, or a `query` when the change applies
+   to every match of a search (the plan then lists every track, ignoring
+   `limit`). Fields: Title, Comment, ArtistName, AlbumName, ComposerName,
+   Genre, Label, ISRC, TrackNo, DiscNo, ReleaseYear, Rating (0 to 5).
+   For My Tags use `plan_my_tags`.
+4. **Show the plan.** Give the `summary`, then a table of `changes`
+   (track, before, after). If `changes_total` is larger than the list,
+   say how many more there are. Show every `warning` and summarise
+   `skipped` (for example "3 already had that value").
+5. **Ask.** "Apply this change to N tracks?" Wait for a clear yes.
+6. **Apply.** Call `apply_plan` with the token.
+   - If `needs_count_confirmation` is true, the user must state or clearly
+     agree to the number first; then pass `confirm_count` equal to
+     `affected_count`. Never pass it on your own.
+7. **Report.** Say how many tracks changed, list anything skipped, and
+   give the `backup_id`, which `plan_restore` can bring back.
+
+## Rules
+
+- Never call `apply_plan` without showing the plan and getting a yes.
+- One field per plan. For several fields, make one plan each and show
+  them one at a time.
+- To undo a change, find it with `list_changes`, then `plan_restore` its
+  `backup_id`. Restoring brings back the whole library as it was, so
+  explain that later changes are lost too.
+
+## Errors
+
+Errors come back as text containing a code, after a prefix like
+`Error executing tool apply_plan: `.
+
+- `WRITES_DISABLED`: explain how to turn writes on (the message names the
+  file) and stop.
+- `REKORDBOX_RUNNING`: ask the user to close Rekordbox, then apply the
+  same token again if it has not expired.
+- `PLAN_STALE`: the library changed since the preview. Make the plan
+  again and show it again.
+- `PLAN_EXPIRED` or `PLAN_NOT_FOUND`: make the plan again.
+- `CONFIRMATION_REQUIRED`: ask the user to confirm the number.
+- `LOCKED`: another writer is busy; wait a moment and try again.
+- `WRITE_FAILED`: tell the user what failed and offer `plan_restore` with
+  the backup ID in the message.

@@ -121,3 +121,31 @@ def get_track(rt: Runtime, track_id: str) -> TrackDetail:
         last_played=extras.last_played,
         history_count=extras.history_count,
     )
+
+
+def resolve_track_ids(
+    rt: Runtime, track_ids: list[str] | None, query: TrackQuery | None
+) -> list[str]:
+    """The tracks a plan targets: explicit IDs, or every match of a query (D-07, spec §8.2).
+
+    A query's sort is kept but its limit and offset are ignored, so the plan lists
+    exactly the tracks it will change.
+    """
+    if (track_ids is None) == (query is None):
+        raise PluginError(ErrorCode.INVALID_INPUT, "give either track_ids or query")
+    lib = rt.library(rt.load_config())
+    idx = lib.index()
+    if track_ids is not None:
+        ids = list(dict.fromkeys(track_ids))
+        unknown = [t for t in ids if t not in idx.by_id]
+        if unknown:
+            raise PluginError(ErrorCode.NOT_FOUND, "no tracks with IDs: " + ", ".join(unknown[:10]))
+    else:
+        assert query is not None
+        _echo(query, 1)  # validates keys
+        _check_tags(idx, query)
+        members = _members(lib, idx, query.in_playlists) if query.in_playlists else None
+        ids = [t.id for t in core_filter.search(idx.tracks, query, core_filter.Resolved(members))]
+    if not ids:
+        raise PluginError(ErrorCode.INVALID_INPUT, "no tracks to change: the list is empty")
+    return ids
