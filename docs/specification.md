@@ -466,7 +466,7 @@ IDs at plan time and lists those IDs in the plan.
 
 | Tool | FR | Input | Executes with |
 | --- | --- | --- | --- |
-| `plan_track_edit` | FR-20, 21, 22, 24 | `{track_ids\|query, field, value}` or `{…, field, match, replace}` | RBE fields (`Title, Comment, ArtistName, AlbumName, ComposerName, Genre, Label, ISRC, TrackNo, DiscNo, ReleaseYear, Rating`): RBE `edit` (D-09). PRB fields (`Colour, Remixer, OriginalArtist, Key`): `writes_prb.py` |
+| `plan_track_edit` | FR-20, 21, 22, 24 | `{track_ids\|query, field, value}` or `{…, field, match, replace}`. `match` is a plain substring (RBE `str.replace`); a `query` targets every match, ignoring `limit`/`offset` | RBE fields (`Title, Comment, ArtistName, AlbumName, ComposerName, Genre, Label, ISRC, TrackNo, DiscNo, ReleaseYear, Rating`): RBE `edit` (D-09). PRB fields (`Colour, Remixer, OriginalArtist, Key`): `writes_prb.py` |
 | `plan_my_tags` | FR-23 | `{track_ids\|query, add: [name], remove: [name], create_missing_in?: category}` | `writes_prb.py`: new `DjmdSongMyTag(ID=uuid4, UUID=uuid4, MyTagID, ContentID, TrackNo=None)`; new tags `DjmdMyTag(Attribute=0, ParentID=<section>, Seq=n+1)` with a 32-bit ID; sections use `Attribute=1, ParentID="root"` |
 | `plan_playlist_change` | FR-30–33, 35 | A `PlaylistAction` (discriminated union, §8.3) | PRB playlist functions |
 | `plan_relink` | FR-25 | `{track_ids\|query, match, replace, allow_missing=false, allow_mismatch=false}` | RBE `edit FolderPath` |
@@ -812,7 +812,7 @@ Every task ends with `make check` passing.
 | T5 | `find` skill. *Done 2026-12-07; `tests/unit/test_skills.py` checks every skill's frontmatter, FR IDs and that its required tools exist* | FR-11, FR-60 |
 | T6 | `list_playlists`, `get_playlist_tracks`, `list_my_tags`. *Done 2026-12-07* | FR-14 |
 | T7 | *Done 2026-12-07.* Safety: plan store, backup/prune (WAL-aware), locks (D-18), tracker isolation (D-17), changelog, `apply_plan`, `plan_restore` (§10.3), `list_backups`, `list_changes` (tested with a no-op plan kind), the guard hook (D-21), and the contract tests in §12.2 | FR-50–56, D-08, D-10, D-17, D-18, D-21 |
-| T8 | `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
+| T8 | *Done 2026-12-07.* `plan_track_edit` for RBE fields + the `edit` skill | FR-20, 21, 61, D-07, D-09 |
 | T9 | `plan_playlist_change`: create, create_folder, add, remove (own implementation, D-16), reorder, rename, move, delete (folder guard) + the `playlist` skill | FR-30–32, 62, D-16 |
 | T10 | `find_compatible_tracks`, `order_tracks` | FR-15, 34 |
 | T11 | `prep-set` skill | FR-63 |
