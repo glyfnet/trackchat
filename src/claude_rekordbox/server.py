@@ -22,7 +22,16 @@ from claude_rekordbox.models.query import TrackQuery
 from claude_rekordbox.models.status import LibraryStatus
 from claude_rekordbox.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from claude_rekordbox.runtime import Runtime
-from claude_rekordbox.tools import edit, health, playlist_change, playlists, safety, search, sets
+from claude_rekordbox.tools import (
+    edit,
+    health,
+    my_tags,
+    playlist_change,
+    playlists,
+    safety,
+    search,
+    sets,
+)
 from claude_rekordbox.tools.status import library_status
 
 log = logging.getLogger("claude_rekordbox")
@@ -222,6 +231,24 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         Show the plan to the user, then apply_plan."""
         return await rt.run(
             edit.plan_track_edit, rt, field, value, match, replace, track_ids, query
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_my_tags(
+        add: list[str] | None = None,
+        remove: list[str] | None = None,
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        create_missing_in: str | None = None,
+    ) -> Plan:
+        """Preview adding and removing My Tags on tracks; nothing is written. Tags are
+        names from list_my_tags, or "Section/Tag" when a name is in two sections. A tag
+        to add that doesn't exist is created only if create_missing_in names a section
+        (created too if new). Target tracks with track_ids or a query (every match).
+        Show the plan to the user, then apply_plan."""
+        return await rt.run(
+            my_tags.plan_my_tags, rt, add, remove, track_ids, query, create_missing_in
         )
 
     @server.tool(annotations=READ_ONLY)

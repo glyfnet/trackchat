@@ -176,3 +176,16 @@ def artist_state(db: Rekordbox6Database, name: str) -> tuple[bool, bool]:
         {"n": name},
     ).one()
     return int(live) > 0, int(live) == 0 and int(dead) > 0
+
+
+def song_tags(db: Rekordbox6Database, track_ids: list[str]) -> dict[str, set[str]]:
+    """Track ID -> the My Tag IDs it carries (live rows only)."""
+    out: dict[str, set[str]] = {t: set() for t in track_ids}
+    want = set(track_ids)
+    rows = db.session.execute(
+        text("SELECT ContentID, MyTagID FROM djmdSongMyTag WHERE COALESCE(rb_local_deleted, 0) = 0")
+    )
+    for cid, tid in rows:
+        if str(cid) in want:
+            out[str(cid)].add(str(tid))
+    return out
