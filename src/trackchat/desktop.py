@@ -4,8 +4,8 @@ The desktop app starts the local MCP servers listed under `mcpServers` in
 its `claude_desktop_config.json`, on the user's computer, and offers their
 tools in chat. This module adds or removes the `trackchat` entry there. The
 entry runs `<this Python> -m trackchat`, so it points at whatever install
-the user ran the command from (`uv tool install`, a checkout, the plugin's
-venv), with an absolute path: apps opened from the Dock don't get the
+the user ran the command from (`uv tool install`, or a checkout), with an
+absolute path: apps opened from the Dock don't get the
 shell's PATH.
 
 Every other key in the file is kept as it was. Before each change the old
@@ -84,26 +84,18 @@ def server_entry(executable: str, path_env: str | None) -> dict[str, Any]:
     return entry
 
 
-def environment_problem(prefix: str) -> tuple[Literal["refuse", "warn"], str] | None:
-    """Whether this Python is a poor target for the desktop app to start.
+def environment_problem(prefix: str) -> str | None:
+    """Why this Python can't be what the desktop app starts, or None.
 
     `uvx` and `uv run --with` environments live in uv's cache and can be
-    deleted at any time. The plugin's venv goes when the plugin is removed.
+    deleted at any time.
     """
     parts = Path(prefix).parts
     if any(p.startswith(("archive-v", "builds-v")) for p in parts):
         return (
-            "refuse",
             "this is a temporary uv environment that uv may delete. Install trackchat "
             "first (uv tool install git+https://github.com/glyfnet/trackchat), "
-            "then run: trackchat desktop install",
-        )
-    norm = Path(prefix).as_posix()
-    if "/.claude/plugins/data/" in norm:
-        return (
-            "warn",
-            "this is the Claude Code plugin's environment: the desktop app loses trackchat "
-            "if the plugin is uninstalled.",
+            "then run: trackchat desktop install"
         )
     return None
 
@@ -233,14 +225,12 @@ def main(argv: list[str], out: TextIO | None = None) -> int:
             out.write(f"Removed trackchat from {config_path}.\n")
         else:
             problem = environment_problem(sys.prefix)
-            if problem and problem[0] == "refuse":
-                raise DesktopError(problem[1])
+            if problem:
+                raise DesktopError(problem)
             entry = server_entry(sys.executable, os.environ.get("PATH"))
             if args.dry_run:
                 out.write(json.dumps({"mcpServers": {SERVER_NAME: entry}}, indent=2) + "\n")
                 return 0
-            if problem:
-                out.write(f"Warning: {problem[1]}\n")
             result = install(config_path, entry, backup_dir)
             if result.action == "unchanged":
                 out.write(f"trackchat is already set up in {config_path}.\n")

@@ -26,10 +26,9 @@ trackchat has two parts:
 2. **Skills** that teach Claude the DJ-prep workflows: find, edit,
    playlist, prep-set, clean-tags and health-check.
 
-The standard way to use it is the **Claude desktop app's chat**, which
-starts the server from its own local MCP config (D-26, FR-85). The same
-repo is also a **Claude Code plugin** (terminal, IDE, the desktop app's
-Code tab) that adds the skills and the guard hook.
+It runs only in the **Claude desktop app's chat** (D-27). The desktop
+app starts the server from its own local MCP config (D-26, FR-85); the
+skills come as a skills-only plugin added under Customize > Plugins.
 
 Claude turns plain-language requests into typed tool calls. The server
 enforces every rule: read-only by default, a preview before every write,
@@ -52,24 +51,25 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-11 | **Per-user state goes in platformdirs folders** (`user_data_dir("trackchat")`). Config is TOML, read with stdlib `tomllib`. | platformdirs is already a rekordbox-edit dependency, so there's no new package. |
 | D-12 | **Stdout is reserved for MCP.** All logging goes to stderr and an optional debug log file. | The stdio transport breaks if anything else is printed. |
 | D-13 | **Tooling:** uv, ruff, mypy (strict), pytest + pytest-cov, and `make`. | Same family as rekordbox-edit. A small, standard set. |
-| D-14 | **The venv lives in `${CLAUDE_PLUGIN_DATA}`, not the plugin root.** The manifest sets `UV_PROJECT_ENVIRONMENT=${CLAUDE_PLUGIN_DATA}/venv`, and `uv run --frozen` syncs it from `uv.lock` on start. | Claude Code copies each plugin version to its own cache folder and removes old ones 14 days after an update, and its docs say "don't write state" in `${CLAUDE_PLUGIN_ROOT}`. `${CLAUDE_PLUGIN_DATA}` persists across updates, and `${...}` is expanded in an MCP server's `command`, `args` and `env`. |
+| D-14 | *Superseded by D-27.* **The venv lives in `${CLAUDE_PLUGIN_DATA}`, not the plugin root.** The manifest sets `UV_PROJECT_ENVIRONMENT=${CLAUDE_PLUGIN_DATA}/venv`, and `uv run --frozen` syncs it from `uv.lock` on start. | Claude Code copies each plugin version to its own cache folder and removes old ones 14 days after an update, and its docs say "don't write state" in `${CLAUDE_PLUGIN_ROOT}`. `${CLAUDE_PLUGIN_DATA}` persists across updates, and `${...}` is expanded in an MCP server's `command`, `args` and `env`. |
 | D-15 | **The plugin's `name` must not start with `claude-`.** Claude Code rejects names starting with `claude-`, `anthropic-` or `cc-plugin-`. The repo can stay `trackchat`, but `plugin.json` uses `rekordbox` (D-23). | Validation error at install. |
 | D-16 | **PRB plans commit exactly once.** `writes_prb.py` never calls a pyrekordbox function that commits internally (`remove_from_playlist`, `update_content_path`, `update_content_filename` with `commit=True`). Playlist removal is done in the adapter: delete the `DjmdSongPlaylist` rows, then renumber `TrackNo`, all before one `db.commit()`. A contract test patches `commit` and fails if it is called more than once per plan. | Otherwise a failure halfway through a plan leaves a partly applied change in the DB, and the "rollback on error" promise in §10.2 does not hold. |
 | D-17 | **Isolate pyrekordbox's process-global change tracker.** The read handle never assigns to ORM attributes. Before a write handle executes, the adapter calls `RekordboxAgentRegistry.clear_buffer()`. After every apply it also clears `__update_history__`. | The tracker's buffer is a class attribute shared by every handle in the process (survey). Stale entries from earlier work would otherwise be stamped by the next `commit()`, and the history list grows without limit in a long-running server. |
 | D-18 | **Every apply also takes rekordbox-edit's lock**, `rekordbox_edit.locking.database_lock(db_dir, "trackchat", 5 s)`, around the backup and the write. *Revised in T7:* the lock is a filelock singleton and re-entrant within one process (its docstring says so), so RBE's own `writing()` can take it again inside without deadlock. | This shuts out a concurrent `rbe` CLI run during both the backup and the write. |
 | D-19 | **Backups include affected `share/` files.** For `remove`, `relink` and `convert` plans, the backup also copies each affected track's ANLZ directory (`get_anlz_dir`) and artwork files (`ImagePath`) under `<backup>/share/…`, keeping their relative paths. | RBE `remove` deletes those files, and `relink`/`convert` rewrite the path tag inside ANLZ files. Restoring only `master.db` would bring back rows whose analysis files are gone. |
 | D-20 | **MCP SDK: `mcp==2.3.0`, `MCPServer` API.** Each tool returns a Pydantic model (structured output). Each anticipated error is raised as `ToolError` whose message starts with the stable code (`"PLAN_STALE: …"`). Each tool declares `ToolAnnotations`: `readOnlyHint=True` for R and P tools, and `destructiveHint=True` only on `apply_plan`. | Any exception other than `ToolError` reaches the model only as "Error executing tool", which would hide the error codes the skills depend on. The annotations let Claude Code's permission UI tell reads apart from the one writing tool. |
-| D-21 | **Ship a guard hook.** The plugin's `hooks/hooks.json` adds a `PreToolUse` hook on `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` that blocks changes to the plugin's data folder (config, backups, change log) and to `master.db*`/`masterPlaylists6.xml` in the Rekordbox folder (default locations plus `db_path`). It runs with `uv run --no-project python`, since `python3` is not reliably on PATH on Windows and uv is already required. | `writes_enabled` lives in a file that Claude's own file tools could otherwise change. The hook makes "only the user enables writes" (FR-03) hold in practice. It is a best-effort guard; Bash matching can't be complete. |
+| D-21 | *Superseded by D-27.* **Ship a guard hook.** The plugin's `hooks/hooks.json` adds a `PreToolUse` hook on `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` that blocks changes to the plugin's data folder (config, backups, change log) and to `master.db*`/`masterPlaylists6.xml` in the Rekordbox folder (default locations plus `db_path`). It runs with `uv run --no-project python`, since `python3` is not reliably on PATH on Windows and uv is already required. | `writes_enabled` lives in a file that Claude's own file tools could otherwise change. The hook makes "only the user enables writes" (FR-03) hold in practice. It is a best-effort guard; Bash matching can't be complete. |
 | D-22 | **Treat `rekordboxAgent` as a warning, not a blocker.** `get_library_status` reports whether `rekordboxAgent` is running. `apply_plan` adds a warning to the plan but doesn't refuse. | pyrekordbox's process check doesn't match it (exact name match). Whether the agent writes to `master.db` while Rekordbox is closed is unknown (Q-14). |
-| D-24 | **Setup is a skill plus a check command, not an install hook** (T20). Plugins have no install step, and the `Setup` hook event only fires with `--init`. So: (a) the server's own `uv run --frozen --no-dev` command installs the dependencies on first start, without dev tools; (b) `/trackchat:setup` lists what the user installs themselves (uv, Rekordbox, optional FFmpeg) and runs that same command with `trackchat doctor`, which reads the config, opens the library read-only and prints OK/WARN/FAIL lines; (c) a `SessionStart` hook (`hooks/check_uv.sh`, plain sh with no uv or Python) shows a `systemMessage` with install commands when uv is missing. The doctor never writes, and the skill never turns writes on (FR-03). | Without uv the MCP server just fails to start, with an error that doesn't say what to install. A unit test keeps the skill's command equal to the manifest's. |
+| D-24 | *Superseded by D-27.* **Setup is a skill plus a check command, not an install hook** (T20). Plugins have no install step, and the `Setup` hook event only fires with `--init`. So: (a) the server's own `uv run --frozen --no-dev` command installs the dependencies on first start, without dev tools; (b) `/trackchat:setup` lists what the user installs themselves (uv, Rekordbox, optional FFmpeg) and runs that same command with `trackchat doctor`, which reads the config, opens the library read-only and prints OK/WARN/FAIL lines; (c) a `SessionStart` hook (`hooks/check_uv.sh`, plain sh with no uv or Python) shows a `systemMessage` with install commands when uv is missing. The doctor never writes, and the skill never turns writes on (FR-03). | Without uv the MCP server just fails to start, with an error that doesn't say what to install. A unit test keeps the skill's command equal to the manifest's. |
 | D-23 | *Superseded by D-25.* **The plugin is named `rekordbox`** (settles Q-11, maintainer's decision 2026-12-07). Commands read `/trackchat:find` and so on. The Python package and the repo stay `trackchat` / `trackchat`. | The clearest name for users. "Rekordbox" is an AlphaTheta trademark, and the maintainer accepted that risk. The README and `plugin.json` description say the plugin is unaffiliated, and nothing uses AlphaTheta logos or branding. Revisit if AlphaTheta objects or a marketplace rejects the name. |
 | D-25 | **Everything is named `trackchat`** (maintainer's decision 2026-12-08, T21; supersedes D-23). The plugin, marketplace, MCP server, repo (`glyfnet/trackchat`), Python package (`trackchat`), command (`trackchat`, `trackchat doctor`), data folder (`<user data dir>/trackchat`) and env vars (`TRACKCHAT_*`) all use it. Commands read `/trackchat:find` and so on. "Rekordbox" appears only to say which app it works with, with "not affiliated" wording. No migration of the old data folder: the plugin had no users before the rename. | "rekordbox" is AlphaTheta's trademark, and Anthropic's directory rejects names that look like they come from a company they don't. |
-| D-26 | **The Claude desktop app is the standard client, through its own local MCP config** (maintainer's decision 2026-12-09, T28). `uv tool install git+https://github.com/glyfnet/trackchat` installs the package; `trackchat desktop install` adds `mcpServers.trackchat` to the desktop app's `claude_desktop_config.json`, running `<sys.executable> -m trackchat` with the shell's PATH (§4, "Desktop app entry"). It keeps every other key, copies the old file to `<data_dir>/desktop-config-backups/` (last 10), writes atomically, and refuses a temporary `uvx` environment. `trackchat doctor` adds a `desktop` line. The plugin stays for Claude Code and the directory listing. | The desktop app's chat ignores a plugin's local MCP server (Anthropic's plugin platform-support table, checked 2026-12-09), and the directory no longer accepts desktop extensions (MCPB). A localhost URL can't work as a connector: connectors must be `https://` and are reached from Anthropic's cloud. The desktop app's own config does start local servers on the user's computer. Trade-offs: `uv tool install` resolves from `pyproject.toml`, not `uv.lock`, so rekordbox-edit, pyrekordbox and mcp stay exactly pinned (NFR-05) but transitive packages may float; chat gets the tools without the skills; the guard hook (D-21) doesn't run there, though chat has no file-editing tools unless the user adds some. |
+| D-26 | **The Claude desktop app is the standard client, through its own local MCP config** (maintainer's decision 2026-12-09, T28). `uv tool install git+https://github.com/glyfnet/trackchat` installs the package; `trackchat desktop install` adds `mcpServers.trackchat` to the desktop app's `claude_desktop_config.json`, running `<sys.executable> -m trackchat` with the shell's PATH (§4, "Desktop app entry"). It keeps every other key, copies the old file to `<data_dir>/desktop-config-backups/` (last 10), writes atomically, and refuses a temporary `uvx` environment. `trackchat doctor` adds a `desktop` line. The plugin stays for Claude Code and the directory listing (*superseded by D-27: the plugin is skills only*). | The desktop app's chat ignores a plugin's local MCP server (Anthropic's plugin platform-support table, checked 2026-12-09), and the directory no longer accepts desktop extensions (MCPB). A localhost URL can't work as a connector: connectors must be `https://` and are reached from Anthropic's cloud. The desktop app's own config does start local servers on the user's computer. Trade-offs: `uv tool install` resolves from `pyproject.toml`, not `uv.lock`, so rekordbox-edit, pyrekordbox and mcp stay exactly pinned (NFR-05) but transitive packages may float; chat gets the tools without the skills; the guard hook (D-21) doesn't run there, though chat has no file-editing tools unless the user adds some. |
+| D-27 | **Desktop chat only; the plugin is skills only** (maintainer's decision 2026-12-09, T29; supersedes D-14, D-21 and D-24, and the plugin half of D-26). The plugin drops `mcpServers` and both hooks (`hooks.json`, `guard.py`, `check_uv.sh`); it carries the nine skills, installed in the desktop app under Customize > Plugins. The server comes only from `trackchat desktop install` (D-26). `/trackchat:setup` gives the user the terminal commands and checks the result with `get_library_status`, because chat can't run commands on the user's computer. FR-57 is withdrawn. | The maintainer wants TrackChat used only from the desktop app's chat. There, a plugin's local server and hooks are ignored, so keeping them only served Claude Code. The guard hook's job (FR-03 holding in practice) is moot in chat, which has no file-editing tools unless the user adds some; the README says not to let such a tool change the config. `apply_plan` still refuses while `writes_enabled` is false. Claude Code support is in git history before T29. |
 
 ## 3. Architecture
 
 ```text
-┌──── Claude desktop app or Code ──────┐
+┌──── Claude desktop app (chat) ───────┐
 │ skills/*/SKILL.md  (workflow prose)  │
 │        │  MCP tool calls (stdio)     │
 └────────┼─────────────────────────────┘
@@ -103,10 +103,7 @@ Rules:
 ## 4. Repository layout
 
 ```text
-.claude-plugin/plugin.json      # name "trackchat" (D-25), mcpServers → stdio
-hooks/hooks.json                # SessionStart uv check (D-24), PreToolUse guard (D-21)
-hooks/guard.py                  # stdlib only; runs with `uv run --no-project python`
-hooks/check_uv.sh               # plain sh: warns when uv is missing (D-24)
+.claude-plugin/plugin.json      # name "trackchat" (D-25); skills only (D-27)
 skills/
   find/SKILL.md  edit/SKILL.md  playlist/SKILL.md
   prep-set/SKILL.md  clean-tags/SKILL.md  health-check/SKILL.md
@@ -135,48 +132,32 @@ pyproject.toml  uv.lock  .python-version (3.13)  Makefile  LICENSE (MIT)  README
 
 ### Plugin manifest
 
+Since T29 the plugin carries **skills only** (D-27): no `mcpServers`, no
+hooks. The desktop app's chat loads a plugin's skills and ignores its
+local servers, so the server is connected separately (next section).
+
 ```json
 {
   "name": "trackchat",
-  "version": "0.1.0",
-  "description": "DJ library prep for your local Rekordbox library",
+  "displayName": "TrackChat",
+  "version": "0.4.0",
+  "description": "Skills for TrackChat ... Needs the TrackChat server on your computer (see the README) ...",
   "license": "MIT",
-  "mcpServers": {
-    "trackchat": {
-      "command": "uv",
-      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--frozen", "--no-dev", "--quiet", "trackchat"],
-      "env": {
-        "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv"
-      }
-    }
-  }
+  "icon": "./.claude-plugin/icon.png"
 }
 ```
 
-Notes (settles Q-12, see D-14):
+Notes:
 
-- `${CLAUDE_PLUGIN_ROOT}` is `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`
-  and changes with every update. Nothing is written there.
-- `${CLAUDE_PLUGIN_DATA}` is `~/.claude/plugins/data/<id>/`. It is kept
-  across updates and deleted on uninstall unless the user passes
-  `--keep-data`. Because uninstalling can delete it, **backups, config and
-  the change log stay in the platformdirs folder** (D-11), not here. Only
-  the disposable venv goes here.
-- `uv run --frozen` re-syncs the venv when `uv.lock` changes after an
-  update. **Measured in T1** (2026-12-07, macOS arm64, `uv` 0.11, Python
-  already installed), using the exact manifest command over stdio: a cold
-  start with an empty uv cache and no venv took **5.9 s** to initialise;
-  warm starts took **0.35–0.40 s**, and the first tool call 30–40 ms. Cold
-  start is slower when uv must also download Python. The README says the
-  first start takes several seconds. No pre-warm hook is needed unless a
-  user hits Claude Code's MCP startup timeout.
-- `uv` itself is a prerequisite and isn't installed by the plugin. If it
-  is missing, the MCP server fails to start; the `SessionStart` hook and
-  `/trackchat:setup` say how to install it (D-24).
-- `--no-dev` keeps pytest, ruff and mypy out of users' venvs (T20).
-- A `userConfig` option could pass `db_path` through
-  `${user_config.db_path}`. That is deferred: config.toml (§5) stays the
-  single source, so the guard hook (D-21) has one file to protect.
+- The plugin runs nothing, so the directory review has no launcher, hook
+  or bundled server to check. The README says the skills need the server.
+- Until T29 the manifest started the server with `uv run --project
+  ${CLAUDE_PLUGIN_ROOT} --frozen` and a venv in `${CLAUDE_PLUGIN_DATA}`
+  (D-14). **Measured in T1** with that command: cold start 5.9 s, warm
+  starts 0.35–0.40 s, first tool call 30–40 ms. The desktop entry skips the
+  uv sync step, so it starts at least as fast as the warm figure.
+- A `userConfig` option for `db_path` is not used: config.toml (§5) stays
+  the single source.
 
 ### Desktop app entry (D-26, FR-85)
 
@@ -800,7 +781,7 @@ skill being followed (requirements §1.7).
 | `health-check` (FR-65) | `/trackchat:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
 | `gig-ready` (FR-66, FR-80) | `/trackchat:gig-ready <playlist>` | Call `check_gig_ready` (asking about older players only if it matters), give the verdict, list blocking problems then grouped warnings, and offer fixes: relink, convert, remove a repeated entry; analysis and cues are fixed in Rekordbox. |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
-| `setup` (NFR-09, FR-01, FR-03) | `/trackchat:setup` | List the prerequisites the user installs (uv, Rekordbox, optional FFmpeg), check `uv --version`, run the manifest's command with `doctor` (which installs the dependencies), explain each report line, and say how to turn writes on without doing it (D-24). |
+| `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
 The shared skill text says: always show the plan before applying; never
 pass `confirm_count` without the user stating the number or clearly
@@ -957,6 +938,7 @@ Every task ends with `make check` passing.
 | T26 | *Done 2026-12-08.* `check_quality`, the `replace_track` playlist action, and the health-check skill's quality section | FR-84 |
 | T27 | *Done 2026-12-08.* Directory prep: `displayName` TrackChat, `keywords`, `homepage`, `documentationUrl`, `supportUrl`, `icon`; README "Privacy and data"; version 0.2.0 | NFR-09, D-25 |
 | T28 | *Done 2026-12-09.* The desktop app as the standard client: `trackchat desktop install` and `uninstall`, the doctor's `desktop` line, the setup skill's desktop step, README install rewritten desktop-first; version 0.3.0 | FR-85, NFR-09, D-26 |
+| T29 | *Done 2026-12-09.* Desktop chat only: plugin is skills only (no `mcpServers`, no hooks), setup skill rewritten for chat, README desktop-only, FR-57 withdrawn; version 0.4.0 | D-27, FR-85, NFR-09 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -1001,10 +983,10 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | NFR-06 | §12.2–12.3 |
 | NFR-07 | §7, `gen_tool_reference.py` |
 | NFR-08 | §10.2 step 6, D-18, §6.1 threading |
-| NFR-09 | §4 manifest (uv, D-14), §4 desktop app entry (D-26) |
+| NFR-09 | §4 desktop app entry (D-26), D-27 |
 | FR-85 | D-26, §4 desktop app entry, `desktop.py`, T28 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
-| NFR-12 | D-14, §4 manifest notes |
+| NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |
 | NFR-13 | D-20, §7.4 |
-| FR-57 | D-21, T7 |
+| FR-57 | *Withdrawn in T29 (D-27).* Was D-21, T7 |

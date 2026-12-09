@@ -1,77 +1,82 @@
 ---
 name: setup
-description: Set up or troubleshoot the trackchat plugin, and connect TrackChat to the Claude desktop app. Checks the prerequisites (uv, and optionally FFmpeg), installs the plugin's Python dependencies, finds the Rekordbox library and explains how to turn on writes. Use when the user asks to install, set up or check trackchat, wants to use it from the Claude desktop app's chat, or when its tools are missing or fail to start.
+description: Set up or troubleshoot TrackChat in the Claude desktop app. Gives the user the terminal commands that install the TrackChat server and connect it to the desktop app, then checks that its tools work and finds the Rekordbox library. Use when the user asks to install, set up or check TrackChat, or when its tools are missing or fail.
 ---
 
-# Set up the plugin (NFR-09, FR-01, FR-03, FR-85)
+# Set up TrackChat (NFR-09, FR-01, FR-03, FR-85)
 
-Get the plugin from installed to working, then report what is left for the
-user to do. This skill reads only: it installs Python packages into the
-plugin's own folder, and never changes the Rekordbox library or the
-plugin's config.
+Get TrackChat from nothing to working in the desktop app's chat, then say
+what is left for the user to do. You can't run commands on the user's
+computer from chat: the user runs them in a terminal, and you check the
+result through TrackChat's tools. This skill never changes the Rekordbox
+library or TrackChat's config.
 
 Tools: `get_library_status` (if available)
 
-## Before you start: what the user installs themselves
+## 1. Is TrackChat already connected?
 
-Tell the user these up front, in one short list, before running anything:
+If `get_library_status` is available, call it and skip to step 3. If it
+isn't (no TrackChat tools in this chat), go to step 2.
 
-- **uv** (required). It fetches Python and every Python dependency. Install
-  it with `brew install uv` or
-  `curl -LsSf https://astral.sh/uv/install.sh | sh` on macOS, or
-  `winget install --id=astral-sh.uv -e` on Windows. Restart Claude Code
-  afterwards so it is on PATH.
+## 2. Install and connect it
+
+Tell the user, in one short list, what they install themselves:
+
+- **uv** (required). It installs Python and every package TrackChat needs.
+  macOS: `brew install uv`, or
+  `curl -LsSf https://astral.sh/uv/install.sh | sh`. Windows:
+  `winget install --id=astral-sh.uv -e`. Then open a new terminal window.
 - **Rekordbox 6 or 7**, opened at least once so it has created its library.
 - **FFmpeg** (optional), only for converting audio or relinking tracks to
-  re-encoded files: `brew install ffmpeg` on macOS,
-  `winget install --id=Gyan.FFmpeg -e` on Windows.
+  re-encoded files: `brew install ffmpeg` or
+  `winget install --id=Gyan.FFmpeg -e`.
 
-## Steps
+Then give them these commands to paste into Terminal (macOS) or PowerShell
+(Windows), in one block:
 
-1. Run `uv --version`. If it fails, show the uv install commands above and
-   stop: the rest needs uv. Don't install uv yourself unless the user asks
-   you to.
-2. Install the dependencies and check the setup with this one command (the
-   same command the plugin uses to start its server, plus `doctor`). The
-   first run takes up to a minute while uv downloads Python and packages:
+```sh
+uv tool install git+https://github.com/glyfnet/trackchat
+trackchat doctor
+trackchat desktop install
+```
 
-   ```sh
-   UV_PROJECT_ENVIRONMENT="${CLAUDE_PLUGIN_DATA}/venv" uv run --project "${CLAUDE_PLUGIN_ROOT}" --frozen --no-dev --quiet trackchat doctor
-   ```
+Explain what they do: the first downloads TrackChat into uv's tools
+folder; the second checks that it finds the Rekordbox library; the third
+adds a `trackchat` entry to the desktop app's local MCP servers, after
+saving a copy of the app's config file. If `trackchat` isn't found after
+the first command, they run `uv tool update-shell`, open a new terminal
+window and try again.
 
-   If uv itself fails (network, a proxy, disk space), show its error and
-   stop.
-3. Explain each line of the report in plain words:
-   - `FAIL library`: Rekordbox isn't installed, hasn't been opened yet, or
-     keeps its library somewhere else. The user can set
-     `db_path = "<full path to master.db>"` in the config file the report
-     names.
-   - `WARN ffmpeg`: fine unless they want to convert audio.
-   - `INFO config` about writes: reading works now. To allow changes the
-     user sets `writes_enabled = true` in the config file themselves.
-     **Don't create or edit that file for them**, even if asked: only the
-     user may turn writes on, and a guard hook blocks it.
-   - `INFO rekordbox` running: planning works; close Rekordbox to apply.
-4. If the report ends with "Ready" and the plugin's tools were missing in
-   this session, ask the user to run `/reload-plugins` (or restart Claude
-   Code). Then call `get_library_status` if it is available to confirm the
-   server is up.
-5. Ask whether they also want TrackChat in the Claude desktop app's chat
-   (the desktop app's chat can't load a plugin's local server, so it needs
-   its own entry). If they do, and only then, run these two commands. The
-   first downloads TrackChat from GitHub into uv's tools folder; the
-   second adds a `trackchat` entry to the desktop app's
-   `claude_desktop_config.json`, after saving a copy of that file:
+Ask them to paste what `trackchat doctor` printed if any line says `FAIL`,
+then to **quit the desktop app completely** (macOS: Claude > Quit;
+Windows: right-click the tray icon > Quit), open it again and come back to
+a new chat. Stop here until they do.
 
-   ```sh
-   uv tool install git+https://github.com/glyfnet/trackchat
-   trackchat desktop install
-   ```
+## 3. Explain the status
 
-   If `trackchat` isn't found after the first command, run
-   `uv tool update-shell`, then use the full path uv printed. Show what
-   `trackchat desktop install` printed, and tell them to quit the desktop
-   app completely and open it again. Don't edit `claude_desktop_config.json`
-   yourself.
-6. Finish with what they can try, for example "find unplayed tracks over
-   125 BPM" or `/trackchat:health-check`.
+From `get_library_status`, or from a pasted `trackchat doctor` report:
+
+- No library found: Rekordbox isn't installed, hasn't been opened yet, or
+  keeps its library somewhere else. The user can set
+  `db_path = "<full path to master.db>"` in the config file the status
+  names.
+- FFmpeg missing: fine unless they want to convert audio.
+- Writes off: reading works now. To allow changes the user sets
+  `writes_enabled = true` in the config file themselves. **Don't write
+  that file for them**, even if asked and even if a tool could: only the
+  user may turn writes on.
+- Rekordbox running: planning works; close Rekordbox to apply.
+- `desktop` warning in the doctor report: the entry points at an install
+  that no longer exists. Running `trackchat desktop install` again fixes
+  it.
+
+If the tools are still missing after a restart, ask them to run
+`trackchat doctor` and paste its `desktop` line, and to look at the
+desktop app's log: `~/Library/Logs/Claude/mcp-server-trackchat.log` on
+macOS, `%APPDATA%\Claude\logs\mcp-server-trackchat.log` on Windows.
+
+## 4. Finish
+
+Suggest what to try, for example "find unplayed tracks over 125 BPM" or
+"what's wrong with my library?". To update later they run
+`uv tool upgrade trackchat` and restart the desktop app.

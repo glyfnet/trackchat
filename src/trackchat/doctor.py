@@ -138,8 +138,7 @@ def report(checks: list[Check], out: TextIO) -> int:
     out.write(
         "\nSetup is not complete: fix the FAIL lines above.\n"
         if failed
-        else "\nReady. If trackchat's tools were missing, quit and reopen the Claude desktop app "
-        "(or run /reload-plugins in Claude Code).\n"
+        else "\nReady. If trackchat's tools were missing, quit and reopen the Claude desktop app.\n"
     )
     return 1 if failed else 0
 

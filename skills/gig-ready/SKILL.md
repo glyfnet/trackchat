@@ -29,7 +29,7 @@ Tools: `get_library_status`, `list_playlists`, `check_gig_ready`, `get_track`, `
    short.
 6. Offer fixes, each as its own step:
    - `missing_file`: relink with `plan_relink` if the user knows where the
-     file went, or run `/trackchat:health-check`.
+     file went, or run a library health check (the health-check skill).
    - `unsupported_format` or `sample_rate_too_high`: offer `plan_convert`
      to AIFF or WAV (it needs FFmpeg), or using another copy of the track.
    - `not_analysed`, `no_cues`: these are fixed in Rekordbox (analyse the

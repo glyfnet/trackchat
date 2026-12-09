@@ -143,9 +143,7 @@ def test_uninstall(cfg: Path, tmp_path: Path) -> None:
 
 def test_environment_problem() -> None:
     uvx = desktop.environment_problem("/Users/x/.cache/uv/archive-v0/abc123")
-    assert uvx is not None and uvx[0] == "refuse"
-    plugin = desktop.environment_problem("/Users/x/.claude/plugins/data/trackchat-tc/venv")
-    assert plugin is not None and plugin[0] == "warn"
+    assert uvx is not None and "uv tool install" in uvx
     assert desktop.environment_problem("/Users/x/.local/share/uv/tools/trackchat") is None
 
 
@@ -209,15 +207,6 @@ def test_cli_refuses_a_temporary_environment(
     assert desktop.main(["install", "--config", str(cfg)], io.StringIO()) == 1
     assert "uv tool install" in capsys.readouterr().err
     assert not cfg.exists()
-
-
-def test_cli_warns_for_the_plugin_environment(
-    cfg: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "prefix", "/Users/x/.claude/plugins/data/tc/venv")
-    out = io.StringIO()
-    assert desktop.main(["install", "--config", str(cfg)], out) == 0
-    assert out.getvalue().startswith("Warning:")
 
 
 def test_cli_reports_errors(

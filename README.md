@@ -1,7 +1,7 @@
 # TrackChat
 
-Lets Claude read and edit your local Rekordbox 6/7 library, from the
-**Claude desktop app** or Claude Code. Search tracks in plain language,
+Lets Claude read and edit your local Rekordbox 6/7 library from the
+**Claude desktop app**'s chat. Search tracks in plain language,
 fix tags, build and organise playlists, prep sets, and find missing files,
 duplicates and untagged tracks. Every change is previewed first and backed
 up before it is written.
@@ -75,20 +75,13 @@ says whether the entry is there. The desktop app's log for the server is
 `~/Library/Logs/Claude/mcp-server-trackchat.log` on macOS and
 `%APPDATA%\Claude\logs\mcp-server-trackchat.log` on Windows.
 
-### Or use it in Claude Code
+### Add the skills
 
-TrackChat is also a Claude Code plugin, for the terminal, the IDE
-extensions and the desktop app's Code tab. The plugin adds guided skills
-(`/trackchat:find`, `/trackchat:prep-set` and others) and a guard hook.
-
-```text
-/plugin marketplace add glyfnet/trackchat
-/plugin install trackchat@trackchat
-```
-
-Then run `/trackchat:setup`, which installs the dependencies (up to a
-minute the first time), finds your library and prints the same report. It
-can also connect the desktop app for you.
+The TrackChat plugin adds skills that guide Claude through longer jobs:
+set prep, tag clean-ups, gig checks and so on. In the desktop app, open
+**Customize > Plugins**, choose **Add marketplace**, enter
+`glyfnet/trackchat`, then install **TrackChat**. The tools work without
+it; the skills make the bigger workflows more reliable.
 
 ### Turning on writes
 
@@ -98,21 +91,19 @@ Claude for the library status, which shows the config file's path, and set
 
 ## What you can ask
 
-Ask in your own words; Claude picks the right tools. In Claude Code the
-plugin's skills guide these workflows, and you can also start one with its
-slash command:
+Ask in your own words; Claude picks the right tools and skill.
 
 | Skill | For example |
 | --- | --- |
-| `/trackchat:find` | "unplayed deep house between 120 and 124 BPM in 8A or 9A" |
-| `/trackchat:edit` | "strip (Original Mix) from my titles", "tag these Warmup" |
-| `/trackchat:playlist` | "make a smart playlist of everything added this month", "export my Friday set as a printable setlist" |
-| `/trackchat:prep-set` | "a 90 minute warm-up from 118 to 124 BPM, saved in Gigs" |
-| `/trackchat:clean-tags` | "tidy the tags in my Techno playlist" |
-| `/trackchat:gig-ready` | "is my Friday set ready to export?", "will it play on old CDJs?" |
-| `/trackchat:tracklist` | "which of these tracks do I own?" (paste a tracklist) |
-| `/trackchat:health-check` | "what's wrong with my library?", "which MP3s should I upgrade?" |
-| `/trackchat:setup` | "set up the trackchat plugin", "why aren't the rekordbox tools working?" |
+| find | "unplayed deep house between 120 and 124 BPM in 8A or 9A" |
+| edit | "strip (Original Mix) from my titles", "tag these Warmup" |
+| playlist | "make a smart playlist of everything added this month", "export my Friday set as a printable setlist" |
+| prep-set | "a 90 minute warm-up from 118 to 124 BPM, saved in Gigs" |
+| clean-tags | "tidy the tags in my Techno playlist" |
+| gig-ready | "is my Friday set ready to export?", "will it play on old CDJs?" |
+| tracklist | "which of these tracks do I own?" (paste a tracklist) |
+| health-check | "what's wrong with my library?", "which MP3s should I upgrade?" |
+| setup | "set up TrackChat", "why aren't the TrackChat tools working?" |
 
 The full list of tools is in
 [docs/tool-reference.md](docs/tool-reference.md).
@@ -131,9 +122,8 @@ The full list of tools is in
   it separately. Backups don't hold audio files.
 - **Only you turn on writes.** Edit `config.toml` yourself, and don't ask
   Claude to. The desktop app's chat has no tools that edit files on your
-  computer unless you add one (such as a filesystem server). In Claude
-  Code, the plugin's guard hook stops Claude from editing the library files
-  or TrackChat's config directly.
+  computer unless you add one (such as a filesystem server); if you do,
+  don't let it change TrackChat's config or the Rekordbox database files.
 
 Keep your own backups too (Rekordbox: *File > Library > Backup Library*).
 
@@ -147,8 +137,8 @@ Keep your own backups too (Rekordbox: *File > Library > Backup Library*).
   else you share with Claude.
 - **One download.** When you install or update TrackChat, uv downloads
   Python and its pinned Python packages (from GitHub, PyPI and Astral's
-  Python builds): into uv's tools folder for the desktop app, or into
-  Claude Code's plugin data folder for the plugin.
+  Python builds) into uv's tools folder. The plugin is only skills (text)
+  and runs nothing.
 - **The desktop app's config.** `trackchat desktop install` and
   `uninstall` change only the `trackchat` entry in
   `claude_desktop_config.json`. They first copy the file, as it was, into
@@ -164,17 +154,6 @@ Keep your own backups too (Rekordbox: *File > Library > Backup Library*).
   `~/Library/Application Support/trackchat` on macOS,
   `%LOCALAPPDATA%\trackchat` on Windows. Uninstalling TrackChat doesn't
   delete them; delete the folder yourself if you want them gone.
-- **Hooks (Claude Code plugin only).** The plugin ships two hooks, and
-  neither changes Claude Code's permission settings:
-  - A **session-start check** that only looks for `uv` on your PATH and
-    shows install instructions if it is missing.
-  - A **guard** that runs before Claude's file-editing tools and shell
-    commands. It blocks Claude from editing the plugin's data folder
-    (config, backups, change log), Rekordbox's `master.db` files and
-    `masterPlaylists6.xml`, and any command that mentions
-    `writes_enabled`, so only you can turn writes on and every library
-    change goes through a preview. It is a best-effort check, not a
-    sandbox.
 
 Not affiliated with Pioneer DJ or AlphaTheta. "Rekordbox" is a trademark of
 AlphaTheta Corporation.
@@ -195,15 +174,17 @@ make fixture # sample ~50 tracks from your local library into tests/fixtures/
 make check   # lint, format check, mypy --strict, tests, tracked-database check,
              # and that docs/tool-reference.md is current
 make docs    # regenerate docs/tool-reference.md after changing a tool
-uv run trackchat doctor  # the setup check, against your config
+uv run trackchat doctor           # the setup check, against your config
+uv run trackchat desktop install  # point the desktop app at this checkout
 ```
 
 `make fixture` copies your library to a temp folder and samples it there;
 it never opens the live files and works while Rekordbox is running. Pass
 `FIXTURE_ARGS="--source DIR --seed 2 -n 80"` to read another copy or change
 the sample. The fixture stays on your machine and is git-ignored. Without
-one, integration tests are skipped. To try a local checkout in Claude Code,
-run `claude --plugin-dir <path to this repo>`.
+one, integration tests are skipped. After `uv run trackchat desktop
+install`, the desktop app runs this checkout's code: restart the app to
+pick up changes.
 
 Design documents: [project brief](docs/project-brief.md),
 [requirements](docs/requirements.md),
