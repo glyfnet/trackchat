@@ -1,7 +1,7 @@
 {
   "name": "trackchat",
   "displayName": "TrackChat",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Unofficial DJ library prep for your local Rekordbox library: search, tag fixes, playlists and smart playlists, set prep, gig-readiness checks, play history, tracklist matching, playlist export and quality audits, with previews and backups before every write. Not affiliated with AlphaTheta or Pioneer DJ.",
   "author": {
     "name": "Eric Greene"

@@ -23,9 +23,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(autouse=True)
-def no_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_processes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(processes, "rekordbox_running", lambda: False)
     monkeypatch.setattr(processes, "agent_running", lambda: False)
+    # Never read the real desktop app's config from a test.
+    monkeypatch.setenv("TRACKCHAT_DESKTOP_CONFIG", str(tmp_path / "no-app" / "config.json"))
 
 
 @pytest.fixture

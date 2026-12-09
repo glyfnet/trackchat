@@ -1,9 +1,9 @@
 ---
 name: setup
-description: Set up or troubleshoot the trackchat plugin. Checks the prerequisites (uv, and optionally FFmpeg), installs the plugin's Python dependencies, finds the Rekordbox library and explains how to turn on writes. Use when the user asks to install, set up or check the trackchat plugin, or when its tools are missing or fail to start.
+description: Set up or troubleshoot the trackchat plugin, and connect TrackChat to the Claude desktop app. Checks the prerequisites (uv, and optionally FFmpeg), installs the plugin's Python dependencies, finds the Rekordbox library and explains how to turn on writes. Use when the user asks to install, set up or check trackchat, wants to use it from the Claude desktop app's chat, or when its tools are missing or fail to start.
 ---
 
-# Set up the plugin (NFR-09, FR-01, FR-03)
+# Set up the plugin (NFR-09, FR-01, FR-03, FR-85)
 
 Get the plugin from installed to working, then report what is left for the
 user to do. This skill reads only: it installs Python packages into the
@@ -56,5 +56,22 @@ Tell the user these up front, in one short list, before running anything:
    this session, ask the user to run `/reload-plugins` (or restart Claude
    Code). Then call `get_library_status` if it is available to confirm the
    server is up.
-5. Finish with what they can try, for example "find unplayed tracks over
+5. Ask whether they also want TrackChat in the Claude desktop app's chat
+   (the desktop app's chat can't load a plugin's local server, so it needs
+   its own entry). If they do, and only then, run these two commands. The
+   first downloads TrackChat from GitHub into uv's tools folder; the
+   second adds a `trackchat` entry to the desktop app's
+   `claude_desktop_config.json`, after saving a copy of that file:
+
+   ```sh
+   uv tool install git+https://github.com/glyfnet/trackchat
+   trackchat desktop install
+   ```
+
+   If `trackchat` isn't found after the first command, run
+   `uv tool update-shell`, then use the full path uv printed. Show what
+   `trackchat desktop install` printed, and tell them to quit the desktop
+   app completely and open it again. Don't edit `claude_desktop_config.json`
+   yourself.
+6. Finish with what they can try, for example "find unplayed tracks over
    125 BPM" or `/trackchat:health-check`.

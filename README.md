@@ -1,10 +1,14 @@
 # TrackChat
 
-A Claude Code plugin, named `trackchat`, for DJ library prep. It lets Claude
-read and edit your local Rekordbox 6/7 library: search tracks in plain
-language, fix tags, build and organise playlists, prep sets, and find
-missing files, duplicates and untagged tracks. Every change is previewed
-first and backed up before it is written.
+Lets Claude read and edit your local Rekordbox 6/7 library, from the
+**Claude desktop app** or Claude Code. Search tracks in plain language,
+fix tags, build and organise playlists, prep sets, and find missing files,
+duplicates and untagged tracks. Every change is previewed first and backed
+up before it is written.
+
+TrackChat is a local MCP server: a small program on your computer that the
+desktop app starts and talks to. Your library never leaves your computer;
+Claude sees only what the tools return in your chat.
 
 ## Install
 
@@ -12,43 +16,79 @@ first and backed up before it is written.
 
 | | macOS | Windows |
 | --- | --- | --- |
+| **[Claude desktop app](https://claude.ai/download)** | install it and sign in | same |
 | **[uv](https://docs.astral.sh/uv/)** (required) | `brew install uv`, or `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `winget install --id=astral-sh.uv -e` |
 | **Rekordbox 6 or 7** (required) | open it once so it creates its library | same |
 | **[FFmpeg](https://ffmpeg.org/)** (optional) | `brew install ffmpeg` | `winget install --id=Gyan.FFmpeg -e` |
 
-uv is the only tool the plugin needs: it fetches Python 3.13 and every
-Python dependency itself. FFmpeg is needed only to convert audio formats or
-relink tracks to re-encoded files. Restart Claude Code after installing uv
-so it is on your PATH.
+uv installs Python 3.13 and every Python package TrackChat needs. FFmpeg
+is needed only to convert audio formats or relink tracks to re-encoded
+files. Open a new terminal window after installing uv so it is on your PATH.
 
-### Install the plugin
+### Set up the Claude desktop app
 
-1. In Claude Code:
+In a terminal (Terminal on macOS, PowerShell on Windows):
 
-   ```text
-   /plugin install trackchat --marketplace glyfnet/trackchat
+1. Install TrackChat:
+
+   ```sh
+   uv tool install git+https://github.com/glyfnet/trackchat
    ```
 
-   On older Claude Code versions, add the marketplace first:
-   `/plugin marketplace add glyfnet/trackchat`, then
-   `/plugin install trackchat@trackchat`.
+2. Check that it finds your library:
 
-2. Run `/trackchat:setup`. It checks that uv is installed, downloads the
-   Python dependencies into Claude Code's plugin data folder (this takes up
-   to a minute the first time, then starts take under a second), finds your
-   Rekordbox library and prints a report like this:
+   ```sh
+   trackchat doctor
+   ```
 
    ```text
-   [OK  ] python    Python 3.13.1, plugin 0.1.0
+   [OK  ] python    Python 3.13.1, plugin 0.3.0
    [OK  ] library   /Users/you/Library/Pioneer/rekordbox/master.db: 2140 tracks, 87 playlists
    [INFO] config    Writes are off. To allow changes, set writes_enabled = true in ...
    [WARN] ffmpeg    ffmpeg and ffprobe not on PATH. Optional: ...
+   [INFO] desktop   Not connected to the Claude desktop app. Run: trackchat desktop install
    ```
 
-   If it shows a `FAIL` line, it explains how to fix it. If the plugin's
-   tools were missing before, run `/reload-plugins` afterwards.
+   A `FAIL` line says what to fix. If Rekordbox keeps its library
+   somewhere unusual, set `db_path` in the config file the report names.
 
-If uv is missing, the plugin says so when a session starts.
+3. Connect it to the desktop app:
+
+   ```sh
+   trackchat desktop install
+   ```
+
+   This adds a `trackchat` entry to the desktop app's list of local MCP
+   servers (`claude_desktop_config.json`, the file behind *Settings >
+   Developer > Edit Config*) and keeps everything else in that file. The
+   previous file is saved in TrackChat's data folder first.
+
+4. **Quit the desktop app completely** (macOS: Claude > Quit; Windows:
+   right-click the tray icon > Quit) and open it again. In a new chat, ask
+   "what's my Rekordbox library status?"
+
+To update later: `uv tool upgrade trackchat`, then restart the desktop app.
+To disconnect: `trackchat desktop uninstall`.
+
+If the tools don't appear, run `trackchat doctor` again: its `desktop` line
+says whether the entry is there. The desktop app's log for the server is
+`~/Library/Logs/Claude/mcp-server-trackchat.log` on macOS and
+`%APPDATA%\Claude\logs\mcp-server-trackchat.log` on Windows.
+
+### Or use it in Claude Code
+
+TrackChat is also a Claude Code plugin, for the terminal, the IDE
+extensions and the desktop app's Code tab. The plugin adds guided skills
+(`/trackchat:find`, `/trackchat:prep-set` and others) and a guard hook.
+
+```text
+/plugin marketplace add glyfnet/trackchat
+/plugin install trackchat@trackchat
+```
+
+Then run `/trackchat:setup`, which installs the dependencies (up to a
+minute the first time), finds your library and prints the same report. It
+can also connect the desktop app for you.
 
 ### Turning on writes
 
@@ -57,6 +97,10 @@ Claude for the library status, which shows the config file's path, and set
 `writes_enabled = true` in that file yourself. Claude won't edit it for you.
 
 ## What you can ask
+
+Ask in your own words; Claude picks the right tools. In Claude Code the
+plugin's skills guide these workflows, and you can also start one with its
+slash command:
 
 | Skill | For example |
 | --- | --- |
@@ -70,15 +114,14 @@ Claude for the library status, which shows the config file's path, and set
 | `/trackchat:health-check` | "what's wrong with my library?", "which MP3s should I upgrade?" |
 | `/trackchat:setup` | "set up the trackchat plugin", "why aren't the rekordbox tools working?" |
 
-You don't need the slash commands: Claude picks the right skill from what
-you ask. The full list of tools is in
+The full list of tools is in
 [docs/tool-reference.md](docs/tool-reference.md).
 
 ## Safety
 
 - **Preview first.** Every change is a plan you see before anything is
   written, and large changes need you to confirm the number of tracks.
-- **Backups.** Before each write the plugin copies `master.db` (and, for
+- **Backups.** Before each write TrackChat copies `master.db` (and, for
   removals, relinks and conversions, the affected analysis and artwork
   files) into its own backup folder. Ask Claude to list backups or undo a
   change; restoring brings the whole library back to that point.
@@ -86,33 +129,43 @@ you ask. The full list of tools is in
   plan while it is open.
 - **Audio files are never deleted** unless you ask for it and then confirm
   it separately. Backups don't hold audio files.
-- A guard hook stops Claude from editing the library files or the plugin's
-  config directly.
+- **Only you turn on writes.** Edit `config.toml` yourself, and don't ask
+  Claude to. The desktop app's chat has no tools that edit files on your
+  computer unless you add one (such as a filesystem server). In Claude
+  Code, the plugin's guard hook stops Claude from editing the library files
+  or TrackChat's config directly.
 
 Keep your own backups too (Rekordbox: *File > Library > Backup Library*).
 
 ## Privacy and data
 
-- **Runs on your computer.** The plugin's server runs locally and reads
-  your Rekordbox database directly. The plugin itself makes no network
-  calls and sends no telemetry.
+- **Runs on your computer.** TrackChat's server runs locally and reads
+  your Rekordbox database directly. It makes no network calls and sends no
+  telemetry.
 - **What Claude sees.** Track details that tools return (titles, artists,
   playlists, file paths) appear in your Claude conversation, like anything
   else you share with Claude.
-- **One download.** On first start, and after an update, uv downloads
-  Python and the plugin's pinned Python packages (from PyPI and Astral's
-  Python builds) into Claude Code's plugin data folder.
+- **One download.** When you install or update TrackChat, uv downloads
+  Python and its pinned Python packages (from GitHub, PyPI and Astral's
+  Python builds): into uv's tools folder for the desktop app, or into
+  Claude Code's plugin data folder for the plugin.
+- **The desktop app's config.** `trackchat desktop install` and
+  `uninstall` change only the `trackchat` entry in
+  `claude_desktop_config.json`. They first copy the file, as it was, into
+  TrackChat's data folder (the last 10 copies are kept). The entry records
+  the path to TrackChat's Python and your terminal's PATH, so the server
+  can find FFmpeg.
 - **Writes are off by default.** Searching, checks and previews only read.
-  Changes need `writes_enabled = true` in the plugin's `config.toml`,
+  Changes need `writes_enabled = true` in TrackChat's `config.toml`,
   which you edit yourself, then a preview you approve.
-- **What the plugin keeps.** Its config, database backups (the last 20 by
+- **What TrackChat keeps.** Its config, database backups (the last 20 by
   default) and a change log (the undo history, which can contain track
   titles and the values that changed) stay in its data folder:
   `~/Library/Application Support/trackchat` on macOS,
-  `%LOCALAPPDATA%\trackchat` on Windows. Uninstalling the plugin doesn't
+  `%LOCALAPPDATA%\trackchat` on Windows. Uninstalling TrackChat doesn't
   delete them; delete the folder yourself if you want them gone.
-- **Hooks.** The plugin ships two hooks, and neither changes Claude Code's
-  permission settings:
+- **Hooks (Claude Code plugin only).** The plugin ships two hooks, and
+  neither changes Claude Code's permission settings:
   - A **session-start check** that only looks for `uv` on your PATH and
     shows install instructions if it is missing.
   - A **guard** that runs before Claude's file-editing tools and shell

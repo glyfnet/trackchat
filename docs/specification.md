@@ -18,13 +18,18 @@ not live in the plugin root).
 
 ## 1. Summary
 
-trackchat is a Claude Code plugin with two parts:
+trackchat has two parts:
 
 1. A **local MCP server** in Python, run over stdio. It reads and writes
    the user's Rekordbox 6/7 library through **rekordbox-edit 0.13.3** and
    **pyrekordbox 0.4.4** (D-01).
 2. **Skills** that teach Claude the DJ-prep workflows: find, edit,
    playlist, prep-set, clean-tags and health-check.
+
+The standard way to use it is the **Claude desktop app's chat**, which
+starts the server from its own local MCP config (D-26, FR-85). The same
+repo is also a **Claude Code plugin** (terminal, IDE, the desktop app's
+Code tab) that adds the skills and the guard hook.
 
 Claude turns plain-language requests into typed tool calls. The server
 enforces every rule: read-only by default, a preview before every write,
@@ -59,11 +64,12 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-24 | **Setup is a skill plus a check command, not an install hook** (T20). Plugins have no install step, and the `Setup` hook event only fires with `--init`. So: (a) the server's own `uv run --frozen --no-dev` command installs the dependencies on first start, without dev tools; (b) `/trackchat:setup` lists what the user installs themselves (uv, Rekordbox, optional FFmpeg) and runs that same command with `trackchat doctor`, which reads the config, opens the library read-only and prints OK/WARN/FAIL lines; (c) a `SessionStart` hook (`hooks/check_uv.sh`, plain sh with no uv or Python) shows a `systemMessage` with install commands when uv is missing. The doctor never writes, and the skill never turns writes on (FR-03). | Without uv the MCP server just fails to start, with an error that doesn't say what to install. A unit test keeps the skill's command equal to the manifest's. |
 | D-23 | *Superseded by D-25.* **The plugin is named `rekordbox`** (settles Q-11, maintainer's decision 2026-12-07). Commands read `/trackchat:find` and so on. The Python package and the repo stay `trackchat` / `trackchat`. | The clearest name for users. "Rekordbox" is an AlphaTheta trademark, and the maintainer accepted that risk. The README and `plugin.json` description say the plugin is unaffiliated, and nothing uses AlphaTheta logos or branding. Revisit if AlphaTheta objects or a marketplace rejects the name. |
 | D-25 | **Everything is named `trackchat`** (maintainer's decision 2026-12-08, T21; supersedes D-23). The plugin, marketplace, MCP server, repo (`glyfnet/trackchat`), Python package (`trackchat`), command (`trackchat`, `trackchat doctor`), data folder (`<user data dir>/trackchat`) and env vars (`TRACKCHAT_*`) all use it. Commands read `/trackchat:find` and so on. "Rekordbox" appears only to say which app it works with, with "not affiliated" wording. No migration of the old data folder: the plugin had no users before the rename. | "rekordbox" is AlphaTheta's trademark, and Anthropic's directory rejects names that look like they come from a company they don't. |
+| D-26 | **The Claude desktop app is the standard client, through its own local MCP config** (maintainer's decision 2026-12-09, T28). `uv tool install git+https://github.com/glyfnet/trackchat` installs the package; `trackchat desktop install` adds `mcpServers.trackchat` to the desktop app's `claude_desktop_config.json`, running `<sys.executable> -m trackchat` with the shell's PATH (§4, "Desktop app entry"). It keeps every other key, copies the old file to `<data_dir>/desktop-config-backups/` (last 10), writes atomically, and refuses a temporary `uvx` environment. `trackchat doctor` adds a `desktop` line. The plugin stays for Claude Code and the directory listing. | The desktop app's chat ignores a plugin's local MCP server (Anthropic's plugin platform-support table, checked 2026-12-09), and the directory no longer accepts desktop extensions (MCPB). A localhost URL can't work as a connector: connectors must be `https://` and are reached from Anthropic's cloud. The desktop app's own config does start local servers on the user's computer. Trade-offs: `uv tool install` resolves from `pyproject.toml`, not `uv.lock`, so rekordbox-edit, pyrekordbox and mcp stay exactly pinned (NFR-05) but transitive packages may float; chat gets the tools without the skills; the guard hook (D-21) doesn't run there, though chat has no file-editing tools unless the user adds some. |
 
 ## 3. Architecture
 
 ```text
-┌──────────── Claude Code ─────────────┐
+┌──── Claude desktop app or Code ──────┐
 │ skills/*/SKILL.md  (workflow prose)  │
 │        │  MCP tool calls (stdio)     │
 └────────┼─────────────────────────────┘
@@ -107,6 +113,7 @@ skills/
   setup/SKILL.md
 src/trackchat/
   __main__.py  server.py  config.py  errors.py  doctor.py
+  desktop.py   # `trackchat desktop install|uninstall` (D-26, FR-85)
   models/      query.py track.py plan.py playlist.py smart.py status.py
   core/        filter.py keys.py ordering.py duplicates.py stats.py smart.py
   library/     session.py fingerprint.py index.py reads.py
@@ -170,6 +177,39 @@ Notes (settles Q-12, see D-14):
 - A `userConfig` option could pass `db_path` through
   `${user_config.db_path}`. That is deferred: config.toml (§5) stays the
   single source, so the guard hook (D-21) has one file to protect.
+
+### Desktop app entry (D-26, FR-85)
+
+`trackchat desktop install` writes this into the desktop app's
+`claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/`,
+Windows `%APPDATA%\Claude\`, elsewhere `$XDG_CONFIG_HOME/Claude/`;
+`TRACKCHAT_DESKTOP_CONFIG` or `--config` overrides it):
+
+```json
+{
+  "mcpServers": {
+    "trackchat": {
+      "command": "<absolute path of the Python that ran the command>",
+      "args": ["-m", "trackchat"],
+      "env": { "PATH": "<PATH of the shell that ran the command>" }
+    }
+  }
+}
+```
+
+- An absolute command, because apps opened from the Dock don't get the
+  shell's PATH. PATH is copied so the server finds FFmpeg (FR-45).
+- The same entry works from any install: `uv tool install` (the standard
+  route), a checkout's `.venv`, or the plugin's venv (allowed, with a
+  warning that removing the plugin removes it). A `uvx` or `uv run --with`
+  environment under uv's cache is refused.
+- An unchanged entry writes nothing. An unreadable file, or one whose
+  `mcpServers` is not an object, is left alone and the command exits 1.
+- `uninstall` removes only `mcpServers.trackchat`, and drops an empty
+  `mcpServers`. Neither command opens the Rekordbox library.
+- Verified 2026-12-09 on macOS: the generated entry, started from `/` with
+  only `HOME` and its own `env`, completes the MCP handshake and lists all
+  tools.
 
 ### Dependencies (pinned exactly, NFR-05)
 
@@ -916,6 +956,7 @@ Every task ends with `make check` passing.
 | T25 | *Done 2026-12-08.* `export_playlist` (M3U8, CSV, setlist) and the playlist skill's export section | FR-83 |
 | T26 | *Done 2026-12-08.* `check_quality`, the `replace_track` playlist action, and the health-check skill's quality section | FR-84 |
 | T27 | *Done 2026-12-08.* Directory prep: `displayName` TrackChat, `keywords`, `homepage`, `documentationUrl`, `supportUrl`, `icon`; README "Privacy and data"; version 0.2.0 | NFR-09, D-25 |
+| T28 | *Done 2026-12-09.* The desktop app as the standard client: `trackchat desktop install` and `uninstall`, the doctor's `desktop` line, the setup skill's desktop step, README install rewritten desktop-first; version 0.3.0 | FR-85, NFR-09, D-26 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -924,7 +965,7 @@ playlists** (T7–T11). **M3, full v1** (T12–T19).
 
 | ID | Question | Settled in |
 | --- | --- | --- |
-| Q-06 | Distribution: a plugin marketplace repo, or a GitHub install? *T19: the repo is its own marketplace (`.claude-plugin/marketplace.json`, plugin at `./`), so `/plugin install trackchat --marketplace glyfnet/trackchat` installs from GitHub. A separate marketplace repo can list it later without changes here.* | T19 |
+| Q-06 | Distribution: a plugin marketplace repo, or a GitHub install? *T19: the repo is its own marketplace (`.claude-plugin/marketplace.json`, plugin at `./`), so `/plugin marketplace add glyfnet/trackchat` then `/plugin install trackchat@trackchat` installs from GitHub. A separate marketplace repo can list it later without changes here. T28: the desktop app installs the package with `uv tool install git+https://github.com/glyfnet/trackchat` (D-26).* | T19, T28 |
 | Q-14 | Does `rekordboxAgent` write to `master.db` while the Rekordbox app is closed (cloud sync)? If it does, `apply_plan` must refuse while it runs, not just warn (D-22). | T7, by watching `local_usn` and file mtimes with only the agent running |
 | Q-15 | SmartList XML: `month` is confirmed for `IN_LAST`. Which other units exist (`day`? `week`? `year`?)? *T13 accepts `day` and `month` (what pyrekordbox evaluates), warning on `day`.* | Make a "last 7 days" smart list in Rekordbox and re-copy (needs the maintainer) |
 
@@ -960,7 +1001,8 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | NFR-06 | §12.2–12.3 |
 | NFR-07 | §7, `gen_tool_reference.py` |
 | NFR-08 | §10.2 step 6, D-18, §6.1 threading |
-| NFR-09 | §4 manifest (uv, D-14) |
+| NFR-09 | §4 manifest (uv, D-14), §4 desktop app entry (D-26) |
+| FR-85 | D-26, §4 desktop app entry, `desktop.py`, T28 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-14, §4 manifest notes |

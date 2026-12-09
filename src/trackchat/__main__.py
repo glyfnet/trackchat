@@ -1,6 +1,7 @@
-"""Entry point: `trackchat` runs the MCP server over stdio.
+"""Entry point: `trackchat` (or `python -m trackchat`) runs the MCP server over stdio.
 
-`trackchat doctor` instead checks the setup and prints a report.
+`trackchat doctor` instead checks the setup and prints a report, and
+`trackchat desktop install|uninstall` connects the Claude desktop app (FR-85).
 """
 
 import logging
@@ -14,8 +15,12 @@ def main() -> None:
 
         logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
         sys.exit(doctor())
+    if args[:1] == ["desktop"]:
+        from trackchat.desktop import main as desktop
+
+        sys.exit(desktop(args[1:]))
     if args:
-        sys.stderr.write("usage: trackchat [doctor]\n")
+        sys.stderr.write("usage: trackchat [doctor | desktop {install,uninstall}]\n")
         sys.exit(2)
 
     # Stdout is the MCP transport (D-12): log to stderr only.
