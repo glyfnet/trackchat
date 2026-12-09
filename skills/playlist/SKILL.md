@@ -11,15 +11,19 @@ token, the user agrees, then `apply_plan(token)` writes it.
 
 Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
 `search_tracks`, `plan_playlist_change`, `apply_plan`, `plan_restore`,
-`export_playlist`.
+`export_playlist`, `enable_writes`.
 
 ## Steps
 
 1. **Check the library.** Call `get_library_status` once per conversation.
-   If `writes_enabled` is false, you can still plan, but say that applying
-   needs `writes_enabled = true` in the config file at `config_path`,
-   which the user edits themselves. If `rekordbox_running` is true, say
-   Rekordbox must be closed before applying.
+   If `writes_enabled` is false, you can still plan; before applying,
+   ask whether they want to turn writes on. If they say yes, tell them a
+   TrackChat dialog will open on their computer, then call `enable_writes`.
+   Only their click in that dialog turns writes on; never edit
+   `config.toml` yourself. If they cancel, plan anyway and don't ask again
+   unless they do.
+   If `rekordbox_running` is true, say Rekordbox must be closed before
+   applying.
 2. **Find the playlist.** Use `list_playlists` (with `under_path` for one
    folder) and pass the full `path` it shows, like `"Gigs/Friday"`. A bare
    name works only when it is unique; on `AMBIGUOUS_PLAYLIST`, ask which

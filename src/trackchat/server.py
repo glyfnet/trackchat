@@ -29,6 +29,7 @@ from trackchat.models.status import LibraryStatus
 from trackchat.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from trackchat.models.tracklist import TracklistMatch
 from trackchat.models.values import ValueList
+from trackchat.models.writes import WritesResult
 from trackchat.runtime import Runtime
 from trackchat.tools import (
     collection,
@@ -45,6 +46,7 @@ from trackchat.tools import (
     search,
     sets,
     values,
+    writes,
 )
 from trackchat.tools import tracklist as tracklist_tool
 from trackchat.tools.status import library_status
@@ -59,6 +61,11 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_wo
 #: apply_plan only (D-20).
 WRITES = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
+)
+
+#: enable_writes / disable_writes (D-28): they change only config.toml, never the library.
+CONFIG = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
 
 INSTRUCTIONS = (
@@ -451,6 +458,23 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         return await rt.run(
             collection.plan_convert, rt, format_out, track_ids, query, delete_originals
         )
+
+    @server.tool(annotations=CONFIG)
+    @tool_boundary
+    async def enable_writes() -> WritesResult:
+        """Ask the user to allow changes to their Rekordbox library. A dialog opens on their
+        computer, outside this chat, and only their click turns writes on: you can't answer
+        it. Call this only when the user asks to turn on writes, or agrees to when a change
+        fails with WRITES_DISABLED. Tell them to look for the TrackChat dialog first. If they
+        cancel, don't call it again unless they ask."""
+        return await rt.run(writes.enable_writes, rt)
+
+    @server.tool(annotations=CONFIG)
+    @tool_boundary
+    async def disable_writes() -> WritesResult:
+        """Turn off changes to the Rekordbox library straight away (no dialog). Searching,
+        checks and previews keep working."""
+        return await rt.run(writes.disable_writes, rt)
 
     @server.tool(annotations=WRITES)
     @tool_boundary

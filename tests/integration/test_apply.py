@@ -102,7 +102,7 @@ def test_writes_disabled(rt: Runtime, library_dir: Path) -> None:
     with pytest.raises(PluginError) as info:
         safety.apply_plan(rt, token)
     assert info.value.code is ErrorCode.WRITES_DISABLED
-    assert "config.toml" in info.value.message
+    assert "enable_writes" in info.value.message
     assert playlist_count(library_dir) == 0 and not safety.list_backups(rt).backups
 
 

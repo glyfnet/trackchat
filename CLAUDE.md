@@ -22,7 +22,10 @@ before changing behaviour, and cite the FR/NFR/D IDs a change implements.
   Log to stderr (D-12).
 - **Every expected failure is a `PluginError(ErrorCode, msg)`**; tools are
   wrapped in `tool_boundary`, which turns it into a coded `ToolError` (D-20).
-- **`apply_plan` is the only tool that writes.** Every other tool is
+- **`apply_plan` is the only tool that writes the library.** The only
+  other non-read-only tools are `enable_writes` and `disable_writes`,
+  which change just `writes_enabled` in config.toml; `enable_writes` acts
+  only on the user's click in a native dialog (D-28). Every other tool is
   annotated read-only.
 - **mcp 2.x types use snake_case attributes** (`is_error`,
   `structured_content`, `read_only_hint`).

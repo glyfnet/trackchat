@@ -45,7 +45,11 @@ def library_status(rt: Runtime) -> LibraryStatus:
     if state.problem:
         hints.append(f"{state.problem}. Writes stay off until it is fixed.")
     elif mode == "read_only":
-        hints.append(f"Writes are off. To allow them, set writes_enabled = true in {state.path}.")
+        hints.append(
+            "Writes are off. To allow changes, the user can ask to turn on writes "
+            "(enable_writes asks them in a dialog on their computer) or run "
+            "`trackchat writes on` in a terminal."
+        )
     if issues:
         hints.append("Unknown Rekordbox schema: the plugin is read-only for this library.")
 

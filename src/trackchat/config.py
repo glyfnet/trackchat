@@ -8,6 +8,7 @@ writes stay off, and the problem is reported by `get_library_status`.
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -73,3 +74,40 @@ def load_config(data_dir: Path) -> ConfigState:
             for err in exc.errors()
         )
         return ConfigState(Config(), path, f"invalid config.toml: {issues}")
+
+
+_WRITES_LINE = re.compile(r"^[ \t]*writes_enabled[ \t]*=.*$", re.MULTILINE)
+
+
+def set_writes_enabled(data_dir: Path, on: bool) -> ConfigState:
+    """Set `writes_enabled` in config.toml, keeping every other line (D-28, FR-03).
+
+    Only the user may call this: `trackchat writes on|off`, or `enable_writes`
+    after the user confirmed in a dialog outside the chat. A file that was
+    already invalid is left alone, and a change that would make it invalid is
+    undone.
+    """
+    state = load_config(data_dir)
+    if state.problem:
+        raise ValueError(f"{state.path}: {state.problem}. Fix the file first.")
+    path = state.path
+    old = path.read_text(encoding="utf-8") if path.exists() else None
+    line = f"writes_enabled = {'true' if on else 'false'}"
+    if old is None:
+        new = line + "\n"
+    elif _WRITES_LINE.search(old):
+        new = _WRITES_LINE.sub(line, old, count=1)
+    else:
+        new = (old if old.endswith("\n") or not old else old + "\n") + line + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(new, encoding="utf-8")
+    os.replace(tmp, path)
+    after = load_config(data_dir)
+    if after.problem or after.config.writes_enabled != on:
+        if old is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(old, encoding="utf-8")
+        raise ValueError(f"could not set writes_enabled in {path}; the file was left as it was")
+    return after

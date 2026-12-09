@@ -9,9 +9,10 @@ Get TrackChat from nothing to working in the desktop app's chat, then say
 what is left for the user to do. You can't run commands on the user's
 computer from chat: the user runs them in a terminal, and you check the
 result through TrackChat's tools. This skill never changes the Rekordbox
-library or TrackChat's config.
+library. It changes TrackChat's config only through `enable_writes`, which
+the user confirms in a dialog on their computer.
 
-Tools: `get_library_status` (if available)
+Tools: `get_library_status`, `enable_writes` (if available)
 
 ## 1. Is TrackChat already connected?
 
@@ -61,10 +62,11 @@ From `get_library_status`, or from a pasted `trackchat doctor` report:
   `db_path = "<full path to master.db>"` in the config file the status
   names.
 - FFmpeg missing: fine unless they want to convert audio.
-- Writes off: reading works now. To allow changes the user sets
-  `writes_enabled = true` in the config file themselves. **Don't write
-  that file for them**, even if asked and even if a tool could: only the
-  user may turn writes on.
+- Writes off: reading works now. Ask whether they want to allow changes.
+  If yes, tell them a TrackChat dialog will open on their computer, then
+  call `enable_writes`; only their click turns writes on. **Never edit
+  `config.toml` yourself.** In a terminal, `trackchat writes on` does the
+  same.
 - Rekordbox running: planning works; close Rekordbox to apply.
 - `desktop` warning in the doctor report: the entry points at an install
   that no longer exists. Running `trackchat desktop install` again fixes
