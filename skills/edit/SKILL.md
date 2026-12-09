@@ -14,6 +14,9 @@ Tools: `get_library_status`, `search_tracks`, `get_track`,
 `plan_track_edit`, `apply_plan`, `list_changes`, `plan_restore`,
 `plan_my_tags`, `list_my_tags`, `enable_writes`.
 
+If these tools aren't available in this chat, don't ask for folder or file
+access to Rekordbox: follow the `setup` skill instead.
+
 ## Steps
 
 1. **Check the library.** Call `get_library_status` once per conversation.

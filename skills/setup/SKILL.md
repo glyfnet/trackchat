@@ -19,6 +19,22 @@ Tools: `get_library_status`, `enable_writes` (if available)
 If `get_library_status` is available, call it and skip to step 3. If it
 isn't (no TrackChat tools in this chat), go to step 2.
 
+**Never ask for folder or file access to reach Rekordbox**, and never
+suggest the user add the Rekordbox folder to a project. TrackChat's server
+reads the library itself. Working on the database file directly bypasses
+the preview, the backup and the Rekordbox-running check, and the file is
+encrypted anyway. A project's own folder is unrelated: it only decides
+where files such as exported playlists are saved.
+
+If the server is installed but its tools are missing from this chat:
+
+- The chat may be in a mode that works on local files instead of using
+  connectors. Ask the user to start a normal chat.
+- In the message box, the **+** (connectors) menu lists `trackchat`. Ask
+  the user to check it is switched on for this chat or project.
+- Then they start a new chat. If the tools are still missing, go to the
+  log step at the end of step 3.
+
 ## 2. Install and connect it
 
 Tell the user, in one short list, what they install themselves:

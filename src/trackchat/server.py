@@ -71,7 +71,9 @@ CONFIG = ToolAnnotations(
 INSTRUCTIONS = (
     "Tools for a local Rekordbox library. Every change is two steps: a plan_* tool returns "
     "a preview and a token, the user confirms, then apply_plan(token) writes it. "
-    "Errors carry a stable code such as REKORDBOX_RUNNING or WRITES_DISABLED."
+    "Errors carry a stable code such as REKORDBOX_RUNNING or WRITES_DISABLED. "
+    "These tools read the library themselves: never ask the user for folder or file "
+    "access to Rekordbox, and never open or copy its database (master.db) directly."
 )
 
 

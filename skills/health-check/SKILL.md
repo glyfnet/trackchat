@@ -13,6 +13,9 @@ Tools: `get_library_status`, `check_library`, `get_library_stats`,
 `get_track`, `plan_track_edit`, `apply_plan`, `plan_relink`,
 `plan_remove_tracks`, `plan_restore`, `check_quality`, `plan_playlist_change`.
 
+If these tools aren't available in this chat, don't ask for folder or file
+access to Rekordbox: follow the `setup` skill instead.
+
 ## Steps
 
 1. **Check the library** with `get_library_status` (as in the edit skill).

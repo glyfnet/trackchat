@@ -13,6 +13,9 @@ Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
 `search_tracks`, `plan_playlist_change`, `apply_plan`, `plan_restore`,
 `export_playlist`, `enable_writes`.
 
+If these tools aren't available in this chat, don't ask for folder or file
+access to Rekordbox: follow the `setup` skill instead.
+
 ## Steps
 
 1. **Check the library.** Call `get_library_status` once per conversation.
