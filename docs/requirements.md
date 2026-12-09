@@ -99,6 +99,8 @@ validation) is enforced by the server.
 | FR-82 | S | Match a pasted tracklist against the library, offline and fuzzily, and say which tracks the user owns and which are missing. | plugin |
 | FR-83 | S | Export a playlist as M3U8, CSV or a printable setlist. The server returns the text; it writes no files. | plugin |
 | FR-84 | S | Quality audit: lossy copies below a bitrate, and which have a better copy in the library, with a plan to swap the better copy into the playlists. | plugin, PRB |
+| FR-86 | S | Find tracks when the user misspells or half-remembers a name: a ranked, typo-tolerant text search, best match first, with a score per track. It never chooses the tracks a change applies to. | plugin |
+| FR-87 | S | List the values a field actually holds in the library (genres, artists, labels, My Tags, keys, years, comment words) with track counts, so Claude uses the library's own spelling; suggest close spellings when nothing matches, and optionally keep case variants apart to find near-duplicates. | plugin |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures

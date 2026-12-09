@@ -27,6 +27,15 @@ class TrackQuery(BaseModel):
     text: str | None = Field(
         default=None, description="Every word must appear in title, artist, album or comment"
     )
+    fuzzy_text: str | None = Field(
+        default=None,
+        description=(
+            "Ranked, typo-tolerant search over title, artist, album, genre, label and "
+            "comment: best match first unless sort is set, with scores in the result. "
+            "Use when exact text finds nothing or the spelling is uncertain. Plan tools "
+            "refuse it: search first, then pass track_ids"
+        ),
+    )
     title: list[str] = []
     artist: list[str] = []
     album: list[str] = []

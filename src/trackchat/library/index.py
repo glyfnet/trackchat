@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from trackchat.core.keys import parse_key
+from trackchat.core.textsearch import TextIndex
 from trackchat.core.track import (
     FILE_TYPES,
     IndexedTrack,
@@ -63,6 +64,13 @@ class LibraryIndex:
     unparsed_keys: int
     build_seconds: float = 0.0
     children: dict[str, list[str]] = field(default_factory=dict)
+    _text: TextIndex | None = field(default=None, repr=False, compare=False)
+
+    def text_index(self) -> TextIndex:
+        """The `fuzzy_text` index (spec §9.9), built on first use and kept with this index."""
+        if self._text is None:
+            self._text = TextIndex(self.tracks)
+        return self._text
 
 
 def parse_date(value: Any) -> date | None:

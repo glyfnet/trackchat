@@ -113,6 +113,7 @@ src/trackchat/
   desktop.py   # `trackchat desktop install|uninstall` (D-26, FR-85)
   models/      query.py track.py plan.py playlist.py smart.py status.py
   core/        filter.py keys.py ordering.py duplicates.py stats.py smart.py
+               textsearch.py values.py   # T30: fuzzy_text (§9.9), list_values (§9.10)
   library/     session.py fingerprint.py index.py reads.py
                writes_rbe.py writes_prb.py schema_check.py
   safety/      plans.py backup.py lock.py changelog.py
@@ -372,6 +373,7 @@ Text matching is a case- and accent-insensitive substring match.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `text` | `str?` | Every word must appear in title, artist, album or comment |
+| `fuzzy_text` | `str?` | Ranked, typo-tolerant match over title, artist, album, genre, label and comment (§9.9, FR-86). Results come best first unless `sort` is set, and `TrackPage.scores` gives each track's score. **Refused by every plan tool** (`INVALID_INPUT`): close spellings match too, so a change must name its tracks with `track_ids` |
 | `title`, `artist`, `album`, `genre`, `label`, `comment` | `list[str]` | Substring match on that field |
 | `bpm_min`, `bpm_max` | `float?` | Inclusive |
 | `bpm_include_half_double` | `bool=false` | Also match ½× and 2× of the range |
@@ -478,7 +480,8 @@ depth-limited too.
 | Tool | R/P | FR | Input → Output | Backed by |
 | --- | --- | --- | --- | --- |
 | `get_library_status` | R | FR-01–03, NFR-10 | – → `{mode, db_path, rekordbox_running, rekordbox_agent_running, writes_enabled, config_path, config_problem, db_version, track_count, playlist_count, last_backup, schema_issues, hints, server_version}`. Counts are live rows only (no tombstones, specials or folders). `hints` are plain-language next steps. Never fails for a missing library: `mode` is `no_library` | PRB `get_rekordbox_pid`, psutil, adapter |
-| `search_tracks` | R | FR-10–12 | `TrackQuery` → `TrackPage` | index + `core/filter.py` |
+| `search_tracks` | R | FR-10–12, FR-86 | `TrackQuery` → `TrackPage` (`scores` aligned with `tracks` when `fuzzy_text` is set) | index + `core/filter.py`, `core/textsearch.py` |
+| `list_values` | R | FR-87 | `{field: genre\|artist\|album\|label\|remixer\|my_tag\|colour\|key\|format\|year\|comment_word, contains?, scope: TrackQuery?, sort=count\|name, offset, limit=100 (≤200), exact_spelling=false}` → `{field, total, offset, values: [{value, count}], suggestions, scope_echo}` | `core/values.py` (§9.10) |
 | `get_track` | R | FR-13 | `{track_id}` → `TrackDetail` | PRB reads |
 | `list_playlists` | R | FR-14 | `{under_path?, depth?, count_smart?, offset, limit≤500}` → depth-first list of `{id, name, path, kind: folder\|playlist\|smart, depth, count}`. `count` is tracks (playlist), children (folder), or matches (smart, only with `count_smart`). Names may contain `/`, so `depth` is authoritative and IDs are the unambiguous reference | index |
 | `get_playlist_tracks` | R | FR-14 | `{playlist, offset, limit}` → ordered `TrackPage` | PRB `get_playlist_contents` / `get_playlist_songs` (ordered by `TrackNo`) |
@@ -684,6 +687,40 @@ different ID, a file on disk, and is lossless (FLAC, WAV, AIFF, ALAC) or
 lossy at a higher bitrate. Copies sort lossless first, then by bitrate.
 The fix is a `replace_track` playlist plan per track; metadata stays with
 the old copy, which the plan says.
+
+### 9.9 Ranked text search (`textsearch.py`, FR-86, T30)
+
+`TextIndex` is built from the track index on first use and kept on the
+`LibraryIndex`, so it is rebuilt exactly when the index is (fingerprint,
+D-06). It maps every word (`normalise`, then letters and digits) of six
+fields to the tracks holding it, with the best field weight: title and
+artist 1.0, genre 0.8, album and label 0.7, comment 0.6.
+
+A query word matches a library word: exactly (1.0); as its prefix (0.9);
+inside it (0.75, two letters or more); or, for four letters or more, by
+spelling: candidates share at least a third of the word's padded letter
+trigrams and differ in length by at most 3, and score `0.85 × ratio` when
+difflib's ratio is at least 0.75. A track's score is the mean, over query
+words, of its best match × field weight, rounded to 3 places. A track must
+match all of one or two query words, and `n − n // 3` of more. Stop words
+(`the`, `and`, `feat` …) are dropped when other words remain.
+
+The ranking is a pure-Python inverted index, not SQLite FTS5: FTS5's
+trigram tokenizer needs every trigram present, so typos need OR queries
+and custom scoring anyway, and a second store would need keeping in sync.
+Measured 2026-12-09 (macOS arm64, synthetic 20,000 tracks): build 0.18 s
+(0.34 s with 58,000 distinct words); queries 0.2–8 ms.
+
+### 9.10 Field values (`values.py`, FR-87, T30)
+
+`count_values` counts, per value, the tracks holding it (a track counts
+once per value). Values are grouped by `normalise` and shown in their most
+common spelling, unless `exact_spelling` keeps them apart. `my_tag` with
+no scope also lists tags no track carries (count 0). `comment_word` is the
+comment's words of three letters or more, digits-only words skipped.
+`contains` is a normalised substring filter. When it matches nothing,
+`suggestions` lists up to 10 values whose whole text or one of whose words
+has a difflib ratio of at least 0.75, closest first.
 
 ## 10. Safety model (`safety/`)
 
@@ -939,6 +976,7 @@ Every task ends with `make check` passing.
 | T27 | *Done 2026-12-08.* Directory prep: `displayName` TrackChat, `keywords`, `homepage`, `documentationUrl`, `supportUrl`, `icon`; README "Privacy and data"; version 0.2.0 | NFR-09, D-25 |
 | T28 | *Done 2026-12-09.* The desktop app as the standard client: `trackchat desktop install` and `uninstall`, the doctor's `desktop` line, the setup skill's desktop step, README install rewritten desktop-first; version 0.3.0 | FR-85, NFR-09, D-26 |
 | T29 | *Done 2026-12-09.* Desktop chat only: plugin is skills only (no `mcpServers`, no hooks), setup skill rewritten for chat, README desktop-only, FR-57 withdrawn; version 0.4.0 | D-27, FR-85, NFR-09 |
+| T30 | *Done 2026-12-09.* `fuzzy_text` (ranked, typo-tolerant search, refused by plans) and `list_values` (with `exact_spelling`); the find and clean-tags skills use them | FR-86, FR-87 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -985,6 +1023,8 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | NFR-08 | §10.2 step 6, D-18, §6.1 threading |
 | NFR-09 | §4 desktop app entry (D-26), D-27 |
 | FR-85 | D-26, §4 desktop app entry, `desktop.py`, T28 |
+| FR-86 | §7.1 `fuzzy_text`, §9.9, `search_tracks`, T30 |
+| FR-87 | §9.10, `list_values`, T30 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |

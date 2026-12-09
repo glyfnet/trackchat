@@ -6,7 +6,7 @@ and passed in as ID sets.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -37,6 +37,8 @@ class Resolved:
     #: Tracks in a history session on or after `played_since` / `not_played_since`.
     played_since: frozenset[str] | None = None
     not_played_since: frozenset[str] | None = None
+    #: Track ID -> `fuzzy_text` score (core/textsearch.py), or None when that filter is unset.
+    text_scores: Mapping[str, float] | None = None
 
 
 def _any_substring(needles: Iterable[str], hay: str) -> bool:
@@ -69,6 +71,11 @@ def predicates(q: TrackQuery, r: Resolved) -> list[Predicate]:
     if q.text:
         words = normalise(q.text).split()
         preds.append(lambda t: all(w in t.n["text"] for w in words))
+    if q.fuzzy_text is not None:
+        if r.text_scores is None:
+            raise PluginError(ErrorCode.INTERNAL, "fuzzy_text was not resolved")
+        scores = r.text_scores
+        preds.append(lambda t: t.id in scores)
     for name in ("title", "artist", "album", "genre", "label", "comment"):
         values = [normalise(v) for v in getattr(q, name) if normalise(v)]
         if values:
@@ -171,6 +178,11 @@ def sort_tracks(tracks: list[IndexedTrack], sort: Sequence[SortSpec]) -> list[In
 def search(
     tracks: Iterable[IndexedTrack], q: TrackQuery, r: Resolved | None = None
 ) -> list[IndexedTrack]:
-    preds = predicates(q, r or Resolved())
+    r = r or Resolved()
+    preds = predicates(q, r)
     matched = [t for t in tracks if all(p(t) for p in preds)]
-    return sort_tracks(matched, q.sort)
+    ordered = sort_tracks(matched, q.sort)
+    if q.fuzzy_text is not None and not q.sort and r.text_scores is not None:
+        scores = r.text_scores
+        ordered.sort(key=lambda t: -scores[t.id])  # stable: ties stay by artist, title
+    return ordered
