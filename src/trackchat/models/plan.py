@@ -20,6 +20,7 @@ PlanKind = Literal[
     "restore",
     "cues",
     "merge",
+    "upgrade",
 ]
 
 

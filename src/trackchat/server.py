@@ -18,6 +18,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
 from trackchat import __version__, progress
+from trackchat.core.upgrades import ArtistSort, Target
 from trackchat.core.values import ValueField, ValueSort
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.models.export import PlaylistExport
@@ -33,6 +34,7 @@ from trackchat.models.query import TrackQuery
 from trackchat.models.status import LibraryStatus
 from trackchat.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from trackchat.models.tracklist import TracklistMatch
+from trackchat.models.upgrades import ArtistList, DownloadMatches, UpgradeList, UpgradePair
 from trackchat.models.usb import UsbComparison, UsbReadiness
 from trackchat.models.values import ValueList
 from trackchat.models.writes import WritesResult
@@ -59,6 +61,7 @@ from trackchat.tools import (
     writes,
 )
 from trackchat.tools import tracklist as tracklist_tool
+from trackchat.tools import upgrades as upgrades_tool
 from trackchat.tools.status import library_status
 
 log = logging.getLogger("trackchat")
@@ -356,6 +359,60 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
+    async def find_upgrades(
+        target: Target = "320",
+        scope: TrackQuery | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> UpgradeList:
+        """Tracks worth buying again in better quality, for any store (Beatport, a
+        record pool): lossy files below 320 kbps (target "320") or every lossy file
+        (target "lossless"), the most played, playlisted and highly rated first. Each
+        has a search phrase to paste into the store, and better_copy_id when the library
+        already has a good enough copy. TrackChat never searches or downloads from a
+        store: the user does, then match_downloads finds what they got."""
+        return await rt.run(upgrades_tool.find_upgrades, rt, target, scope, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def rank_artists(
+        sort: ArtistSort = "plays",
+        include_remixers: bool = True,
+        min_tracks: int = 1,
+        scope: TrackQuery | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> ArtistList:
+        """The library's artists (split on commas, feat., vs; remixers included unless
+        include_remixers=false), sorted by plays, tracks, rated (4-5 star tracks) or
+        newest release year, with titles already owned. Use it to choose artists whose
+        new releases to look for in a store; scope narrows it (a genre, a playlist)."""
+        return await rt.run(
+            upgrades_tool.rank_artists,
+            rt,
+            sort,
+            include_remixers,
+            min_tracks,
+            scope,
+            offset,
+            limit,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def match_downloads(
+        paths: list[str], recurse: bool = False, offset: int = 0, limit: int | None = None
+    ) -> DownloadMatches:
+        """What each downloaded audio file is (files or folders; extract a zip first with
+        extract_zip): an upgrade for a track you have (same artist, title and length,
+        better quality), same_or_worse, other_version (another mix or edit),
+        new_known_artist, new, or unreadable. Reads tags, falling back to the
+        "Artist - Title" file name. upgrade_pairs feed plan_upgrade_files; import_paths
+        feed plan_import."""
+        return await rt.run(upgrades_tool.match_downloads, rt, paths, recurse, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
     async def check_gig_ready(
         playlist: str,
         older_players: bool = False,
@@ -575,6 +632,18 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             allow_missing,
             allow_mismatch,
         )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_upgrade_files(
+        pairs: list[UpgradePair], allow_length_change: bool = False
+    ) -> Plan:
+        """Preview pointing tracks at better files (pairs from match_downloads). Each
+        track keeps its playlists, My Tags, cues, history and rating; its format,
+        bitrate and size are read from the new file. A file of a different length is
+        skipped when the track has cues unless allow_length_change. Needs FFmpeg. The
+        old files stay on disk. Show the plan to the user, then apply_plan."""
+        return await rt.run(upgrades_tool.plan_upgrade_files, rt, pairs, allow_length_change)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary

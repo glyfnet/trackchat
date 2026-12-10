@@ -71,6 +71,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-31 | **Downloads go zip → Apple Music → Rekordbox, as separate steps, tagged with the importer's stage name** (maintainer's decision 2026-12-10, T34). `inspect_zip` (read) then `extract_zip` put a downloaded zip's audio in a new folder; `add_to_apple_music` adds files to Music and returns where Music keeps them; `compare_apple_music` lists Music songs Rekordbox lacks; `plan_import` gains `my_tags` and `create_missing_in`, so one plan imports and tags. The stage name is a My Tag in an **Imported by** section (the maintainer chose My Tag over Comment). `extract_zip` and `add_to_apple_music` are not plans: they never touch the Rekordbox library, so they skip `apply_plan`'s backup and Rekordbox-closed check, but they need writes on like every change, and the skill asks first. Apple Music is reached with JXA through `osascript`; TrackChat downloads nothing (NFR-01). The plugin now carries eleven skills. | Users buy music as zips and keep Apple Music as their main library; Rekordbox shares its files (survey, "Apple Music": 2,627 of 2,669 Music audio tracks are the same files). Importing Music's copy keeps one file per song. Apple's iTunesLibrary framework needs a signed app, so JXA is the only dependency-free way to read Music. Single steps let the user stop after any of them. |
 | D-32 | **Duplicate cues are removed from both cue stores; duplicate tracks are merged, not just removed** (maintainer's decisions 2026-12-10, T35). `plan_remove_duplicate_cues` deletes `djmdCue` rows and rewrites the track's `contentCue` JSON and `rb_cue_count` in the same transaction (§9.15). Only same-type cues count by default: a memory cue on a hot cue is often deliberate (the maintainer's choice). `plan_merge_duplicates` moves playlists, My Tags, history, play counts and rating to the kept copy and commits, then RBE removes the copies (§9.16). `check_library` gains `duplicate_cues` and `same_audio` groups. | Rekordbox keeps every cue twice; changing one store would leave them disagreeing (survey, "Cues"). Removing a copy alone loses its playlist places, tags and history, so the old advice was "keep the copy that has them"; a merge keeps them whichever copy is better. The merge's two commits mean a failure in the RBE removal leaves the merge applied and the copies present; the backup taken first restores both. |
 | D-33 | **Slow tools report their steps twice: live as MCP progress notifications, and in the result's `steps` list** (maintainer's decision 2026-12-09, T36). Library code calls `progress.step("…")`; the recorder is a ContextVar that `tool_boundary` sets per call and `Runtime.run` carries into the library thread, so no function gains an argument. `tool_boundary` adds a hidden `mcp_context` keyword (a `Context`, left out of the input schema by the SDK) to reach the request. Notifications are sent only when the client gave a `progressToken`, and a failed send is ignored. The skills tell Claude to say what is about to happen before a slow tool and to relay `steps` afterwards. | The chat shows nothing while a tool runs, and a backup of a large library or the first Apple Music read can take a minute. Log notifications aren't shown in the chat, and whether the desktop app shows progress notifications is unconfirmed, so the `steps` list is what reliably reaches the user. |
+| D-34 | **Shopping lists and downloads, never the store itself** (maintainer's decision 2026-12-09, T37). TrackChat tells the user what to look for in any store or record pool (`find_upgrades`, `rank_artists`), and sorts out what they downloaded (`match_downloads`), then swaps better files in with a plan (`plan_upgrade_files`) or imports new ones (`plan_import`). It never searches, browses or downloads from a store. A swap is a rekordbox-edit `FolderPath` edit, one per track, so the track's row and everything attached to it stay. The plugin now carries twelve skills. | The maintainer asked for ZipDJ search and download. ZipDJ's terms (5.2) forbid "any automated system for the selection or downloading of files" on pain of losing the account, it offers no API, and its site refuses automated requests; Beatport and other pools have similar terms. The shopping list and the download matching are the useful parts and work for every store. Relinking keeps cues and history, which re-importing would lose. |
 | D-35 | **Memory cues from Rekordbox's phrase analysis, written like Rekordbox writes them** (maintainer's decisions 2026-12-10, T38). TrackChat reads each track's beat grid (`PQTZ`) and phrases (`PSSI`) with its own reader (§6.6), places memory cues by fixed rules (§9.18) and adds `djmdCue` rows plus `contentCue` JSON entries in the shape of a memory cue the maintainer set in Rekordbox (survey, "Cues"). Memory cues, not hot cues (the maintainer's choice): pads stay free. Outro cues at the Outro phrase and 32 and 16 bars before the end (the maintainer's choice). The fixture now copies the sampled tracks' `.DAT` and `.EXT` files (the maintainer agreed). The plugin now carries thirteen skills. | Rekordbox 7's own CUE Analysis (auto) does something similar, but the maintainer wanted visible rules, a preview and no overwriting. pyrekordbox 0.4.4 refuses whole Rekordbox 7 `.EXT` files (an unknown tag), so only the two tags are decoded. The analysis files' cue tags (`PCOB`, `PCO2`) are not written; Rekordbox reads cues from the database and rewrites those tags on export. |
 
 ## 3. Architecture
@@ -656,6 +657,15 @@ Both tools that add files are annotated `read_only_hint=False,
 destructive_hint=False`; `apply_plan` stays the only destructive tool and
 the only one that writes the Rekordbox library.
 
+### 8.6 Store shopping lists and downloads (D-34)
+
+| Tool | FR | Arguments | Notes |
+| --- | --- | --- | --- |
+| `find_upgrades` (R) | FR-99 | `{target="320"\|"lossless", scope?, offset, limit}` | Lossy tracks (MP3, AAC; ALAC counts as lossless) below 320 kbps, or every lossy track. Ranked by plays + 5 × playlists + 3 × rating. Each has `search` ("artist title") and `better_copy_id` when a copy meeting the target exists (§9.8's audit). |
+| `rank_artists` (R) | FR-100 | `{sort="plays"\|"tracks"\|"rated"\|"newest", include_remixers=true, min_tracks=1, scope?, offset, limit}` | Artists split from the artist (and remixer) field (§9.17), most common spelling shown, with plays, tracks, 4–5 star tracks, newest release year and up to five owned titles. |
+| `match_downloads` (R) | FR-101 | `{paths: [file or folder], recurse=false, offset, limit}` | At most 500 audio files. Statuses in §9.17. Returns every `upgrade_pairs` and `import_paths`, and a page of files, upgrades first. |
+| `plan_upgrade_files` (P) | FR-102 | `{pairs: [{track_id, path}], allow_length_change=false}` | At most 200. One RBE `FolderPath` edit per track (each commits; the backup covers all). RBE rewrites FileNameL, FileType, BitRate, SampleRate, BitDepth, FileSize and Length from an ffprobe of the new file (FFmpeg needed) and the ANLZ path tag; a length off by more than 1 s skips as `length_mismatch` when the track has cues or analysis. Old files stay. Kind `upgrade`. |
+
 ### 8.7 Phrases and cues (D-35)
 
 | Tool | FR | Arguments | Notes |
@@ -895,6 +905,23 @@ their cues, analysis and artwork, which the backup holds (`share_files`).
 The copies' cues are not carried over: they are time-indexed to their own
 file. Smart playlists need nothing.
 
+### 9.17 Store shopping (`upgrades.py`, `imports/audio_files.py`, FR-99 to FR-102, T37)
+
+- **Artists:** split on `,`, `;`, `/`, and the words `vs`, `feat`, `ft`
+  and `featuring` between names; not on `&` or `and` (Above & Beyond).
+  "Various Artists" and similar are dropped.
+- **Song key:** the set of artists and the title, normalised, without
+  `(feat. …)`, `(Original Mix)` or `(Extended Mix)`.
+- **Downloads:** a file's tags are read with mutagen (ID3 frames for WAV
+  and AIFF); a missing artist or title is taken from an
+  "Artist - Title.ext" file name, underscores as spaces. A file with the
+  same song key as tracks whose length is within 1 s (or unknown) is an
+  `upgrade` of the lowest-quality one if it ranks higher (lossless above
+  lossy, then bitrate), else `same_or_worse`. Same key, other lengths:
+  `other_version`. No key match: `new_known_artist` if any of its
+  artists is credited in the library, else `new`. No artist or title:
+  `unreadable`.
+
 ### 9.18 Phrase cues (`phrase_cues.py`, FR-104, T38)
 
 Points, in this order: **Intro** at the first phrase's beat; **Intro end**
@@ -1003,6 +1030,7 @@ skill being followed (requirements §1.7).
 | `gig-ready` (FR-66, FR-80) | `/trackchat:gig-ready <playlist>` | Call `check_gig_ready` (asking about older players only if it matters), give the verdict, list blocking problems then grouped warnings, and offer fixes: relink, convert, remove a repeated entry; analysis and cues are fixed in Rekordbox. |
 | `usb` (FR-88, FR-89, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; `compare_usb` with a plugged-in stick; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
 | `new-music` (FR-94, FR-90–93) | `/trackchat:new-music <zip or "from Apple Music">` | Find the stage name (the one tag in My Tag section "Imported by", or ask); from a zip: `inspect_zip`, `extract_zip`, optionally `add_to_apple_music`; or `compare_apple_music`; then `plan_import` with `my_tags` and apply after confirmation. Imports Music's copy of each file. |
+| `shop` (FR-99–102) | `/trackchat:shop <"upgrades", "artists" or a downloads folder>` | Upgrade list (`find_upgrades`) or artists to follow (`rank_artists`) with search phrases for the store; after downloading, `match_downloads`, then `plan_upgrade_files` for upgrades and `plan_import` for new tracks, each applied after confirmation. Never searches or downloads from a store (D-34). |
 | `cues` (FR-104, FR-103) | `/trackchat:cues <tracks or playlist>` | Agree the tracks (default: at most one cue), optionally show one with `get_phrases`, then `plan_phrase_cues`, show it with the skip reasons, and apply after confirmation. |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
@@ -1191,6 +1219,7 @@ Every task ends with `make check` passing.
 | T34 | *Done 2026-12-10.* `inspect_zip`, `extract_zip`, `add_to_apple_music`, `compare_apple_music`, `plan_import` `my_tags`, `import_folder`, the `new-music` skill | FR-90–94, D-31 |
 | T33 | *Done 2026-12-10.* `compare_usb` with TrackChat's own `export.pdb` reader; `make fixture-usb` copies a stick's database files; the `usb` skill compares before syncing | FR-89, D-30 |
 | T36 | *Done 2026-12-09.* Progress: `progress.step`, `steps` in slow tools' results, MCP progress notifications, skills narrate | FR-98, D-33 |
+| T37 | Store shopping: `find_upgrades`, `rank_artists`, `match_downloads`, `plan_upgrade_files`, the `shop` skill | FR-99–102, D-34 |
 | T38 | Phrase cues: `library/anlz.py`, `get_phrases`, `plan_phrase_cues`, the `cues` skill; the fixture copies analysis files | FR-103, FR-104, D-35 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
@@ -1245,6 +1274,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-90–94 | D-31, §8.5, §9.13, §9.14, `plan_import`, `new-music` skill, T34 |
 | FR-95–97 | D-32, §9.4, §9.15, §9.16, `check_library`, `plan_remove_duplicate_cues`, `plan_merge_duplicates`, health-check skill, T35 |
 | FR-98 | D-33, §8 "Progress", §11, T36 |
+| FR-99–102 | D-34, §8.6, §9.17, `shop` skill, T37 |
 | FR-103–104 | D-35, §6.6, §8.7, §9.18, `cues` skill, T38 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
