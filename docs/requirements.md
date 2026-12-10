@@ -112,6 +112,10 @@ validation) is enforced by the server.
 | FR-93 | S | Tag the tracks an import adds with My Tags in the same plan, so imports can carry the importer's stage name (by convention a My Tag in an "Imported by" section). | RBE `import_tracks`, PRB `DjmdSongMyTag` |
 | FR-94 | S | A `new-music` skill: from a zip or from Apple Music to the Rekordbox collection, tagged with the importer's stage name, each step shown before it runs. | plugin |
 | FR-98 | S | Slow tools say what they are doing, step by step, in plain words: each step goes to the client as it happens where the client shows progress, and every step is returned with the result so Claude can tell the user what was done (checks, backup, write, log). | MCP progress notifications |
+| FR-99 | S | List lossy tracks worth buying again in better quality (below 320 kbps, or every lossy file), the most played, playlisted and highly rated first, each with a phrase to paste into a store's search, and noting a good enough copy already in the library. | DjmdContent FileType, BitRate |
+| FR-100 | S | List the library's artists and remixers, by plays, track count, highly rated tracks or newest release, with titles already owned, to choose whose new releases to look for in a store. | DjmdContent |
+| FR-101 | S | Sort downloaded audio files into better copies of tracks in the library (same artist, title and length, better quality), other versions, new music by known artists, new music, and files no better than what is there. Reads tags, falling back to the file name. | mutagen |
+| FR-102 | S | Point tracks at better files in one plan, keeping each track's playlists, My Tags, cues, history and rating; the old files stay on disk. TrackChat never searches or downloads from a store. | RBE `edit` FolderPath |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures
