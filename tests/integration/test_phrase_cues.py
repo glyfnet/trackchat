@@ -116,7 +116,7 @@ def _phrased_track(rt: Runtime) -> str:
     pytest.skip("no track with room for hot cues")
 
 
-def test_hot_cues_in_time_order_with_colours(rt: Runtime, library_dir: Path) -> None:
+def test_hot_cues_on_fixed_pads_with_colours(rt: Runtime, library_dir: Path) -> None:
     tid = _phrased_track(rt)
     before = _cues(library_dir, tid)
     plan = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="hot")
@@ -127,11 +127,13 @@ def test_hot_cues_in_time_order_with_colours(rt: Runtime, library_dir: Path) -> 
     palette = set(HOT_CUE_COLOR.values())
     assert new_hot and all(c[3] == -1 and c[4] in palette for c in new_hot)
     assert len(new_hot) <= 8
-    kinds = [c[0] for c in sorted(new_hot, key=lambda c: c[1])]
-    assert kinds == sorted(kinds)  # later points on later pads
     names = {c[2]: c[4] for c in new_hot}
+    pads = {c[2]: c[0] for c in new_hot}
+    assert not any(n == "Intro end" or n.endswith("bars left") for n in pads)  # D-39
     if "Outro" in names:
-        assert names["Outro"] == 56  # purple
+        assert names["Outro"] == 56 and pads["Outro"] == 9  # purple, pad H
+    if "Drop" in pads:
+        assert pads["Drop"] == 2  # pad B
     if "Drop" in names:
         assert names["Drop"] == 45  # pink in the default scheme
     again = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="hot")
@@ -203,3 +205,15 @@ def test_sections_and_schemes(rt: Runtime, library_dir: Path) -> None:
     assert any(a.startswith("colour memory cue Intro blue") for a in switch.changes[0].after)
     safety.apply_plan(rt, switch.token)
     _cues(library_dir, tid)  # both stores still agree
+
+
+def test_redo_hot_cues_is_a_no_op_on_the_new_layout(rt: Runtime) -> None:
+    tid = _phrased_track(rt)
+    plan = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="hot")
+    safety.apply_plan(rt, plan.token)
+    again = plan_phrase_cues(
+        rt, track_ids=[tid], max_existing_cues=None, cue_type="hot", redo_hot_cues=True
+    )
+    assert again.affected_count == 0  # the cues it laid out are already in place
+    with pytest.raises(PluginError):
+        plan_phrase_cues(rt, track_ids=[tid], redo_hot_cues=True)  # memory cues

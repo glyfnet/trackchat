@@ -13,7 +13,7 @@ from trackchat.core.phrase_cues import (
     PhraseMark,
     assign_pads,
     frames,
-    pick_for_pads,
+    layout_pads,
     plan_cues,
     section_points,
 )
@@ -184,8 +184,18 @@ def test_section_points() -> None:
     assert [c.comment for c in got] == ["Intro", "Intro end", "Drop", "Drop 2", "Outro"]
 
 
-def test_pick_for_pads_keeps_the_useful_points() -> None:
-    names = [
+def _pts(*names: str) -> list[NewCue]:
+    return [NewCue(i * 1000, i * 4 + 1, n) for i, n in enumerate(names)]
+
+
+def _bank(points: list[NewCue]) -> dict[str, str]:
+    letters = dict(zip((1, 2, 3, 5, 6, 7, 8, 9), "ABCDEFGH", strict=True))
+    return {letters[k]: p.comment for k, p in layout_pads(points)}
+
+
+def test_layout_fixed_pads() -> None:
+    """D-39: A Intro, B first drop, G last breakdown, H Outro, whatever else there is."""
+    full = _pts(
         "Intro",
         "Intro end",
         "Build",
@@ -195,22 +205,51 @@ def test_pick_for_pads_keeps_the_useful_points() -> None:
         "Drop 2",
         "Breakdown 2",
         "Drop 3",
-        "Outro",
+        "Drop 4",
+        "Drop 5",
         "32 bars left",
         "16 bars left",
-    ]
-    pts = [NewCue(i * 1000, i * 2 + 1, n) for i, n in enumerate(names)]
-    got = [p.comment for p in pick_for_pads(pts)]
-    assert len(got) == 8 and got == sorted(got, key=names.index)  # time order
-    assert {"Intro", "Drop", "Outro", "Breakdown", "Intro end"} <= set(got)
-    assert "32 bars left" not in got
+        "Outro",
+    )
+    assert _bank(full) == {
+        "A": "Intro",
+        "B": "Drop",
+        "C": "Breakdown",  # the first of two
+        "D": "Drop 2",
+        "E": "Drop 4",  # the one before the last
+        "F": "Drop 5",  # the last
+        "G": "Breakdown 2",  # the last
+        "H": "Outro",
+    }  # never the Intro end or the countdown; Drop 3 and the builds don't fit
 
 
-def test_assign_pads_time_order_cover_and_conflicts() -> None:
-    pts = [NewCue(MS[b - 1], b, n) for b, n in [(1, "Intro"), (65, "Intro end"), (272, "x")]]
-    # Hot cue A sits on the intro: it covers it; B is free; C is taken by another cue.
-    got = assign_pads(MS, pts, [("a", 1, MS[0]), ("c", 3, MS[150])])
-    assert [(k, c.comment) for k, c in got.add] == [(2, "Intro end")]
-    assert [(k, c.comment, old) for k, c, old in got.conflicts] == [(3, "x", "c")]
-    many = [NewCue(MS[b], b + 1, str(b)) for b in range(0, 400, 40)]  # 10 points, 8 pads
-    assert len(assign_pads(MS, many, []).add) == 8
+def test_layout_fills_empty_pads() -> None:
+    simple = _pts("Intro", "Build", "Drop", "Breakdown", "Build 2", "Drop 2", "Outro")
+    assert _bank(simple) == {
+        "A": "Intro",
+        "B": "Drop",
+        "C": "Build",  # empty pads C, E, F: the builds, in time order
+        "D": "Drop 2",
+        "E": "Build 2",
+        "G": "Breakdown",
+        "H": "Outro",
+    }
+    three = _pts("Intro", "Chorus", "Chorus 2", "Chorus 3", "Outro")
+    assert _bank(three) == {
+        "A": "Intro",
+        "B": "Chorus",
+        "D": "Chorus 2",
+        "F": "Chorus 3",
+        "H": "Outro",
+    }
+    assert _bank(_pts("Intro", "Outro")) == {"A": "Intro", "H": "Outro"}
+
+
+def test_assign_pads_cover_and_conflicts() -> None:
+    pts = [NewCue(MS[b - 1], b, n) for b, n in [(1, "Intro"), (65, "Drop"), (272, "Outro")]]
+    layout = layout_pads(pts)
+    assert [k for k, _ in layout] == [1, 2, 9]
+    # Hot cue A sits on the intro: it covers it; B is free; H is taken by another cue.
+    got = assign_pads(MS, layout, [("a", 1, MS[0]), ("h", 9, MS[150])])
+    assert [(k, c.comment) for k, c in got.add] == [(2, "Drop")]
+    assert [(k, c.comment, old) for k, c, old in got.conflicts] == [(9, "Outro", "h")]
