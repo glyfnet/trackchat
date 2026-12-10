@@ -12,6 +12,9 @@ nothing is looked up on the internet.
 
 Tools: `get_library_status`, `match_tracklist`, `list_playlists`, `plan_playlist_change`, `apply_plan`
 
+If these tools aren't available in this chat, don't ask for folder or file
+access to Rekordbox: follow the `setup` skill instead.
+
 ## Steps
 
 1. If this is the first library call in the conversation, call

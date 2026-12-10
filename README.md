@@ -44,7 +44,7 @@ In a terminal (Terminal on macOS, PowerShell on Windows):
    ```text
    [OK  ] python    Python 3.13.1, plugin 0.3.0
    [OK  ] library   /Users/you/Library/Pioneer/rekordbox/master.db: 2140 tracks, 87 playlists
-   [INFO] config    Writes are off. To allow changes, set writes_enabled = true in ...
+   [INFO] config    Writes are off. To allow changes, ask Claude to turn on writes ...
    [WARN] ffmpeg    ffmpeg and ffprobe not on PATH. Optional: ...
    [INFO] desktop   Not connected to the Claude desktop app. Run: trackchat desktop install
    ```
@@ -85,9 +85,14 @@ it; the skills make the bigger workflows more reliable.
 
 ### Turning on writes
 
-Reading works straight away. Writing is off until you turn it on: ask
-Claude for the library status, which shows the config file's path, and set
-`writes_enabled = true` in that file yourself. Claude won't edit it for you.
+Reading works straight away. Changes are off until you allow them: ask
+Claude to "turn on writes". A **TrackChat dialog opens on your computer**
+(outside the chat); click **Turn on writes** to allow changes. Claude
+can't click it for you, and if you cancel or ignore it for 45 seconds,
+nothing changes. Ask Claude to "turn off writes" at any time.
+
+In a terminal, `trackchat writes on` and `trackchat writes off` do the
+same.
 
 ## What you can ask
 
@@ -120,10 +125,11 @@ The full list of tools is in
   plan while it is open.
 - **Audio files are never deleted** unless you ask for it and then confirm
   it separately. Backups don't hold audio files.
-- **Only you turn on writes.** Edit `config.toml` yourself, and don't ask
-  Claude to. The desktop app's chat has no tools that edit files on your
-  computer unless you add one (such as a filesystem server); if you do,
-  don't let it change TrackChat's config or the Rekordbox database files.
+- **Only you turn on writes.** Claude can ask, but only your click in the
+  TrackChat dialog on your computer turns writes on. The dialog's text is
+  fixed, so nothing Claude writes appears in it. If you've added a tool
+  that edits files on your computer (such as a filesystem server), don't
+  let it change TrackChat's `config.toml` or the Rekordbox database files.
 
 Keep your own backups too (Rekordbox: *File > Library > Backup Library*).
 
@@ -146,8 +152,9 @@ Keep your own backups too (Rekordbox: *File > Library > Backup Library*).
   the path to TrackChat's Python and your terminal's PATH, so the server
   can find FFmpeg.
 - **Writes are off by default.** Searching, checks and previews only read.
-  Changes need `writes_enabled = true` in TrackChat's `config.toml`,
-  which you edit yourself, then a preview you approve.
+  Changes need you to turn writes on (the dialog, or `trackchat writes on`,
+  which sets `writes_enabled = true` in TrackChat's `config.toml`), then a
+  preview you approve.
 - **What TrackChat keeps.** Its config, database backups (the last 20 by
   default) and a change log (the undo history, which can contain track
   titles and the values that changed) stay in its data folder:

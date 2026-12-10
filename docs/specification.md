@@ -65,6 +65,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-25 | **Everything is named `trackchat`** (maintainer's decision 2026-12-08, T21; supersedes D-23). The plugin, marketplace, MCP server, repo (`glyfnet/trackchat`), Python package (`trackchat`), command (`trackchat`, `trackchat doctor`), data folder (`<user data dir>/trackchat`) and env vars (`TRACKCHAT_*`) all use it. Commands read `/trackchat:find` and so on. "Rekordbox" appears only to say which app it works with, with "not affiliated" wording. No migration of the old data folder: the plugin had no users before the rename. | "rekordbox" is AlphaTheta's trademark, and Anthropic's directory rejects names that look like they come from a company they don't. |
 | D-26 | **The Claude desktop app is the standard client, through its own local MCP config** (maintainer's decision 2026-12-09, T28). `uv tool install git+https://github.com/glyfnet/trackchat` installs the package; `trackchat desktop install` adds `mcpServers.trackchat` to the desktop app's `claude_desktop_config.json`, running `<sys.executable> -m trackchat` with the shell's PATH (§4, "Desktop app entry"). It keeps every other key, copies the old file to `<data_dir>/desktop-config-backups/` (last 10), writes atomically, and refuses a temporary `uvx` environment. `trackchat doctor` adds a `desktop` line. The plugin stays for Claude Code and the directory listing (*superseded by D-27: the plugin is skills only*). | The desktop app's chat ignores a plugin's local MCP server (Anthropic's plugin platform-support table, checked 2026-12-09), and the directory no longer accepts desktop extensions (MCPB). A localhost URL can't work as a connector: connectors must be `https://` and are reached from Anthropic's cloud. The desktop app's own config does start local servers on the user's computer. Trade-offs: `uv tool install` resolves from `pyproject.toml`, not `uv.lock`, so rekordbox-edit, pyrekordbox and mcp stay exactly pinned (NFR-05) but transitive packages may float; chat gets the tools without the skills; the guard hook (D-21) doesn't run there, though chat has no file-editing tools unless the user adds some. |
 | D-27 | **Desktop chat only; the plugin is skills only** (maintainer's decision 2026-12-09, T29; supersedes D-14, D-21 and D-24, and the plugin half of D-26). The plugin drops `mcpServers` and both hooks (`hooks.json`, `guard.py`, `check_uv.sh`); it carries the nine skills, installed in the desktop app under Customize > Plugins. The server comes only from `trackchat desktop install` (D-26). `/trackchat:setup` gives the user the terminal commands and checks the result with `get_library_status`, because chat can't run commands on the user's computer. FR-57 is withdrawn. | The maintainer wants TrackChat used only from the desktop app's chat. There, a plugin's local server and hooks are ignored, so keeping them only served Claude Code. The guard hook's job (FR-03 holding in practice) is moot in chat, which has no file-editing tools unless the user adds some; the README says not to let such a tool change the config. `apply_plan` still refuses while `writes_enabled` is false. Claude Code support is in git history before T29. |
+| D-28 | **The user turns writes on from chat by confirming in a dialog outside it** (maintainer's decision 2026-12-09, T31; replaces §5's "no MCP tool can change it"). `enable_writes` takes no input. It opens a native dialog on the user's computer with fixed text: macOS `osascript` `display dialog`, with Cancel as the default button and giving up after 45 s; Windows `WScript.Shell.Popup` (Yes/No, No default, on top, 45 s). Only **Turn on writes** / Yes sets `writes_enabled = true`. Cancel, a timeout or no dialog (other platforms) leave it off, and the result tells Claude not to ask again unless the user does. `disable_writes` needs no confirmation. `trackchat writes on\|off` does the same from a terminal. | Editing `config.toml` by hand was the main setup hurdle for desktop chat users. The rule existed so that text Claude reads (track comments, pasted tracklists, web pages) can't turn writes on. A dialog the server opens itself keeps that: Claude can neither answer it nor put words in it. MCP elicitation forms were rejected: the SDK warns that the client, which may be an agent, decides how to answer them, so they don't prove a person agreed. A plain tool would rely on the desktop app's per-tool approval, which users can set to always allow. Previews, `apply_plan`'s checks and backups are unchanged. |
 
 ## 3. Architecture
 
@@ -216,7 +217,7 @@ change log); tests use it. Every key is optional:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `writes_enabled` | `false` | FR-03. `apply_plan` is refused while this is false. The user edits the file themselves; **no MCP tool can change it**, and the guard hook (D-21) blocks Claude's file tools from editing it. |
+| `writes_enabled` | `false` | FR-03. `apply_plan` is refused while this is false. Only the user turns it on (D-28): `trackchat writes on` in a terminal, or `enable_writes` after they click **Turn on writes** in a dialog the server opens outside the chat. `disable_writes` and `trackchat writes off` turn it off. Both rewrite only this line, keep the rest of the file, and undo a change that would leave the file invalid. |
 | `db_path` | auto | FR-01 override. Path to `master.db`. |
 | `backup_keep` | `20` | FR-53. Number of plugin backups to keep. |
 | `bulk_threshold` | `50` | FR-55. Above this many tracks, `apply_plan` needs `confirm_count`. |
@@ -583,6 +584,8 @@ and refuses folders and repeated sources; the sources are not changed.
 | `apply_plan` | FR-51–56 | `{token, confirm_count?: int, confirm_delete_files?: bool}` → `{applied: int, skipped: [Skip], backup_id, change_id}` |
 | `list_backups` | FR-54 | – → `[{backup_id, created_at, reason, size}]` |
 | `list_changes` | FR-56 | `{offset, limit}` → `[{change_id, at, kind, summary, affected_count, backup_id}]` |
+| `enable_writes` | FR-03 | – → `{writes_enabled, outcome: enabled\|unchanged\|declined\|timed_out\|unavailable, config_path, message}`. Opens a native confirmation dialog on the user's computer (D-28); no input, so nothing Claude writes appears in it |
+| `disable_writes` | FR-03 | – → the same shape, `outcome: disabled\|unchanged`. No dialog |
 
 ## 9. Core algorithms (`core/`, pure)
 
@@ -977,6 +980,7 @@ Every task ends with `make check` passing.
 | T28 | *Done 2026-12-09.* The desktop app as the standard client: `trackchat desktop install` and `uninstall`, the doctor's `desktop` line, the setup skill's desktop step, README install rewritten desktop-first; version 0.3.0 | FR-85, NFR-09, D-26 |
 | T29 | *Done 2026-12-09.* Desktop chat only: plugin is skills only (no `mcpServers`, no hooks), setup skill rewritten for chat, README desktop-only, FR-57 withdrawn; version 0.4.0 | D-27, FR-85, NFR-09 |
 | T30 | *Done 2026-12-09.* `fuzzy_text` (ranked, typo-tolerant search, refused by plans) and `list_values` (with `exact_spelling`); the find and clean-tags skills use them | FR-86, FR-87 |
+| T31 | *Done 2026-12-09.* `enable_writes` (native confirmation dialog), `disable_writes`, `trackchat writes on\|off`; status, doctor, `WRITES_DISABLED` and the edit, playlist and setup skills offer it | FR-03, D-28 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -1002,7 +1006,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 
 | Requirement | Where |
 | --- | --- |
-| FR-01–03 | §5, §6.1–6.2, `get_library_status`, T3 |
+| FR-01–03 | §5, §6.1–6.2, `get_library_status`, T3; FR-03 also D-28, `enable_writes`, T31 |
 | FR-10–13 | §6.3, §7.1–7.2, `search_tracks`, `get_track`, `find` skill, T4–T5 |
 | FR-14 | `list_playlists`, `get_playlist_tracks`, T6 |
 | FR-15, FR-34 | §9.1–9.3, `find_compatible_tracks`, `order_tracks`, T10 |

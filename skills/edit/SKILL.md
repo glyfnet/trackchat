@@ -12,15 +12,20 @@ rules; follow them anyway so the user is never surprised.
 
 Tools: `get_library_status`, `search_tracks`, `get_track`,
 `plan_track_edit`, `apply_plan`, `list_changes`, `plan_restore`,
-`plan_my_tags`, `list_my_tags`.
+`plan_my_tags`, `list_my_tags`, `enable_writes`.
+
+If these tools aren't available in this chat, don't ask for folder or file
+access to Rekordbox: follow the `setup` skill instead.
 
 ## Steps
 
 1. **Check the library.** Call `get_library_status` once per conversation.
-   - `writes_enabled: false`: you can still make the plan and show it, but
-     tell the user that applying needs `writes_enabled = true` in the
-     config file at `config_path`, which they edit themselves. Never edit
-     that file for them.
+   - `writes_enabled: false`: you can still make the plan and show it.
+     Before applying, ask whether they want to turn writes on. If they
+     say yes, tell them a TrackChat dialog will open on their computer,
+     then call `enable_writes`. Only their click in that dialog turns
+     writes on; never edit `config.toml` yourself. If they cancel, don't
+     ask again unless they do.
    - `rekordbox_running: true`: say Rekordbox must be closed before the
      change is applied.
 2. **Find the tracks.** Use `search_tracks` (see the find skill's mapping)
@@ -69,8 +74,9 @@ Tools: `get_library_status`, `search_tracks`, `get_track`,
 Errors come back as text containing a code, after a prefix like
 `Error executing tool apply_plan: `.
 
-- `WRITES_DISABLED`: explain how to turn writes on (the message names the
-  file) and stop.
+- `WRITES_DISABLED`: ask whether to turn writes on with `enable_writes`
+  (as in step 1). If it returns `enabled`, apply the same token again;
+  otherwise stop.
 - `REKORDBOX_RUNNING`: ask the user to close Rekordbox, then apply the
   same token again if it has not expired.
 - `PLAN_STALE`: the library changed since the preview. Make the plan

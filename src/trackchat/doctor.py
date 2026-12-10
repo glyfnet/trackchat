@@ -81,8 +81,8 @@ def _config_checks(status: LibraryStatus) -> list[Check]:
         Check(
             "INFO",
             "config",
-            f"Writes are off. To allow changes, set writes_enabled = true in "
-            f"{status.config_path} (create the file if it doesn't exist).",
+            "Writes are off. To allow changes, ask Claude to turn on writes (you confirm in a "
+            "dialog), or run: trackchat writes on",
         )
     ]
 

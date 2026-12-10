@@ -13,6 +13,9 @@ Tools: `get_library_status`, `search_tracks`, `list_values`, `get_track`,
 `list_playlists`, `get_playlist_tracks`, `list_my_tags`,
 `find_compatible_tracks` and `order_tracks`.
 
+If these tools aren't available in this chat, don't ask for folder or file
+access to Rekordbox: follow the `setup` skill instead.
+
 ## Steps
 
 1. If this is the first library call in the conversation, call

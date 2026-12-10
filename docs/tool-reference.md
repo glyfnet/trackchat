@@ -13,6 +13,8 @@ that token after the user agrees (spec §10).
 | [`check_gig_ready`](#check_gig_ready) | read-only |
 | [`check_library`](#check_library) | read-only |
 | [`check_quality`](#check_quality) | read-only |
+| [`disable_writes`](#disable_writes) | writes |
+| [`enable_writes`](#enable_writes) | writes |
 | [`export_playlist`](#export_playlist) | read-only |
 | [`find_compatible_tracks`](#find_compatible_tracks) | read-only |
 | [`get_history_tracks`](#get_history_tracks) | read-only |
@@ -2081,6 +2083,130 @@ Output:
     "scope_echo"
   ],
   "title": "QualityCheck",
+  "type": "object"
+}
+```
+
+</details>
+
+## disable_writes
+
+Turn off changes to the Rekordbox library straight away (no dialog). Searching, checks and previews keep working.
+
+Returns `WritesResult`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {},
+  "title": "disable_writesArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "config_path": {
+      "title": "Config Path",
+      "type": "string"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "enabled",
+        "disabled",
+        "unchanged",
+        "declined",
+        "timed_out",
+        "unavailable"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
+    "writes_enabled": {
+      "title": "Writes Enabled",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "writes_enabled",
+    "outcome",
+    "config_path",
+    "message"
+  ],
+  "title": "WritesResult",
+  "type": "object"
+}
+```
+
+</details>
+
+## enable_writes
+
+Ask the user to allow changes to their Rekordbox library. A dialog opens on their computer, outside this chat, and only their click turns writes on: you can't answer it. Call this only when the user asks to turn on writes, or agrees to when a change fails with WRITES_DISABLED. Tell them to look for the TrackChat dialog first. If they cancel, don't call it again unless they ask.
+
+Returns `WritesResult`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {},
+  "title": "enable_writesArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "config_path": {
+      "title": "Config Path",
+      "type": "string"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "enabled",
+        "disabled",
+        "unchanged",
+        "declined",
+        "timed_out",
+        "unavailable"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
+    "writes_enabled": {
+      "title": "Writes Enabled",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "writes_enabled",
+    "outcome",
+    "config_path",
+    "message"
+  ],
+  "title": "WritesResult",
   "type": "object"
 }
 ```

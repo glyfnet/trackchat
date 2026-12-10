@@ -60,7 +60,7 @@ def test_status_reports_live_counts(
     # Tombstones are not counted (survey, "Soft-deleted rows").
     assert status.track_count == len(manifest["track_ids"]) - len(manifest["roles"]["soft_deleted"])
     assert status.db_version == manifest["db_version"]
-    assert any("writes_enabled = true" in h for h in status.hints)
+    assert any("enable_writes" in h for h in status.hints)
 
 
 def test_writes_enabled_is_reread_each_call(rt: Runtime) -> None:

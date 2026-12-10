@@ -11,6 +11,9 @@ skill only reads the library.
 
 Tools: `get_library_status`, `list_playlists`, `check_gig_ready`, `get_track`, `plan_relink`, `plan_convert`, `plan_playlist_change`
 
+If these tools aren't available in this chat, don't ask for folder or file
+access to Rekordbox: follow the `setup` skill instead.
+
 ## Steps
 
 1. If this is the first library call in the conversation, call

@@ -14,7 +14,7 @@ spec and every later task refer to. Priority: **M** = must have for v1,
 | --- | --- | --- | --- |
 | FR-01 | M | Find and open the user's local Rekordbox 6/7 library with no configuration, and allow a path override. | PRB `Rekordbox6Database()` |
 | FR-02 | M | Report library status: database path, Rekordbox running yes/no, track count, playlist count, and the time of the last backup. | PRB (`get_rekordbox_pid`) |
-| FR-03 | M | Open read-only by default. Write tools are refused unless the server was started with writes enabled. | plugin |
+| FR-03 | M | Open read-only by default. Write tools are refused unless writes are enabled, and only the user can enable them: in a terminal, or by confirming in a dialog on their computer, outside the chat (D-28). | plugin |
 
 ### 1.2 Search and browse
 

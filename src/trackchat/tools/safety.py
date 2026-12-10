@@ -134,7 +134,8 @@ def apply_plan(
         why = f" ({state.problem})" if state.problem else ""
         raise PluginError(
             ErrorCode.WRITES_DISABLED,
-            f"writes are off{why}. The user must set writes_enabled = true in {state.path}",
+            f"writes are off{why}. Ask the user whether to turn them on: enable_writes asks "
+            "them in a dialog on their computer, or they can run `trackchat writes on`",
         )
     lib = rt.library(state)
     info = lib.info()
