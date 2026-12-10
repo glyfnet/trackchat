@@ -149,7 +149,7 @@ local servers, so the server is connected separately (next section).
 {
   "name": "trackchat",
   "displayName": "TrackChat",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Skills for TrackChat ... Needs the TrackChat server on your computer (see the README) ...",
   "license": "MIT",
   "icon": "./.claude-plugin/icon.png"
@@ -1219,8 +1219,8 @@ Every task ends with `make check` passing.
 | T34 | *Done 2026-12-10.* `inspect_zip`, `extract_zip`, `add_to_apple_music`, `compare_apple_music`, `plan_import` `my_tags`, `import_folder`, the `new-music` skill | FR-90–94, D-31 |
 | T33 | *Done 2026-12-10.* `compare_usb` with TrackChat's own `export.pdb` reader; `make fixture-usb` copies a stick's database files; the `usb` skill compares before syncing | FR-89, D-30 |
 | T36 | *Done 2026-12-09.* Progress: `progress.step`, `steps` in slow tools' results, MCP progress notifications, skills narrate | FR-98, D-33 |
-| T37 | Store shopping: `find_upgrades`, `rank_artists`, `match_downloads`, `plan_upgrade_files`, the `shop` skill | FR-99–102, D-34 |
-| T38 | Phrase cues: `library/anlz.py`, `get_phrases`, `plan_phrase_cues`, the `cues` skill; the fixture copies analysis files | FR-103, FR-104, D-35 |
+| T37 | *Done 2026-12-10.* Store shopping: `find_upgrades`, `rank_artists`, `match_downloads`, `plan_upgrade_files`, the `shop` skill | FR-99–102, D-34 |
+| T38 | *Done 2026-12-10.* Phrase cues: `library/anlz.py`, `get_phrases`, `plan_phrase_cues`, the `cues` skill; the fixture copies analysis files; version 0.5.0 | FR-103, FR-104, D-35 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).

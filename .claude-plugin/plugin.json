@@ -1,7 +1,7 @@
 {
   "name": "trackchat",
   "displayName": "TrackChat",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Skills for TrackChat, unofficial DJ library prep in the Claude desktop app's chat: search, tag fixes, playlists and smart playlists, set prep, gig-readiness checks, play history, tracklist matching, playlist export and quality audits, with previews and backups before every write. Needs the TrackChat server on your computer (see the README). Not affiliated with AlphaTheta or Pioneer DJ.",
   "author": {
     "name": "Eric Greene"
