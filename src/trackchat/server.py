@@ -623,14 +623,19 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         sections: list[Section] | None = None,
         colour_scheme: str | None = None,
         recolour: bool = False,
+        redo_hot_cues: bool = False,
     ) -> Plan:
         """Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless
         intro_end=false), Outro, bars_left bars before the end (default 32 and 16) and the
-        start of each section in sections (default drop, breakdown, chorus; also build;
-        [] for none): Drop is a Chorus phrase of a high-mood (EDM) track, Chorus one of a
-        mid or low-mood track, Breakdown a Down phrase, Build an Up phrase. As memory cues,
-        hot cues (up to eight pads in time order from A, the most useful points first) or
-        both. Coloured by colour_scheme (a name from list_cue_colour_schemes; default
+        start of each run of a section in sections (default build, drop, breakdown,
+        chorus; [] for none): Drop is a Chorus phrase of a high-mood (EDM) track, Chorus one of a
+        mid or low-mood track, Breakdown a Down phrase, Build an Up phrase. As memory cues
+        (every point), hot cues (only places to jump to, fixed pads: A Intro, B first drop
+        or chorus, C first breakdown, D second drop or chorus, E-F last drops or choruses, G
+        last breakdown, H Outro; empty C-F take other sections; never the Intro end or
+        countdown) or both. redo_hot_cues=true removes TrackChat-named hot cues not in
+        this layout (for example old countdown hot cues) and lays them out again.
+        Coloured by colour_scheme (a name from list_cue_colour_schemes; default
         config cue_colour_scheme), or colours=false for none; uncoloured cues with these
         names get coloured too, and with recolour=true coloured ones are changed to the
         scheme. Only tracks with at
@@ -652,6 +657,7 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             sections,
             colour_scheme,
             recolour,
+            redo_hot_cues,
         )
 
     @server.tool(annotations=READ_ONLY)

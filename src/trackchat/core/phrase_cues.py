@@ -24,8 +24,10 @@ a point too, numbered from the second on ("Drop", "Drop 2"):
 
 Phrases start on a downbeat, so every cue sits on the first beat of a bar.
 
-The same points can go on hot cue pads (`pick_for_pads`, then `assign_pads`),
-and every point gets a colour from the chosen scheme (`cue_schemes`).
+Memory cues get every point. Hot cues get only the places to jump to (Intro,
+drops, choruses, breakdowns, builds, Outro) in a fixed bank layout
+(`layout_pads`, then `assign_pads`, D-39). Every point gets a colour from
+the chosen scheme (`cue_schemes`).
 """
 
 from __future__ import annotations
@@ -75,8 +77,8 @@ PAD_LETTERS = dict(zip(PADS, "ABCDEFGH", strict=True))
 
 
 SECTIONS = ("build", "drop", "breakdown", "chorus")
-#: Sections added when the caller doesn't say: what a DJ skips to.
-DEFAULT_SECTIONS = ("drop", "breakdown", "chorus")
+#: Sections added when the caller doesn't say: all of them (D-39).
+DEFAULT_SECTIONS = ("build", "drop", "breakdown", "chorus")
 
 
 def _section(name: str, mood: str | None) -> tuple[str, str] | None:
@@ -152,47 +154,78 @@ class HotCuePlan:
     conflicts: list[tuple[int, NewCue, str]]
 
 
-#: Which points get a pad when there are more than eight (lower first).
-_PAD_TIER = {"Intro": 0, "Drop": 1, "Chorus": 1, "Outro": 2, "Breakdown": 3, "Intro end": 4}
+#: Pad letter -> hot cue Kind.
+PAD_KINDS = {letter: kind for kind, letter in PAD_LETTERS.items()}
+#: Points that may go on a hot cue: places to jump to. The Intro end and the
+#: countdown are memory cues only (D-39).
+HOT_ROLES = frozenset({"Intro", "Drop", "Chorus", "Breakdown", "Build", "Outro"})
 
 
-def _pad_rank(point: NewCue) -> tuple[int, int]:
-    role = role_of(point.comment)
-    if role is None:  # the countdown: last, nearest the end first
-        return (8, -point.ms)
-    repeat = point.comment != role
-    if role == "Build":
-        return (6 if not repeat else 7, point.ms)
-    if repeat:
-        return (5, point.ms)
-    return (_PAD_TIER[role], point.ms)
+def layout_pads(points: Sequence[NewCue]) -> list[tuple[int, NewCue]]:
+    """(Kind, point) in a fixed bank layout (the maintainer's, D-39):
 
+    - A Intro, B the first drop or chorus, G the last breakdown, H the Outro:
+      always on the same pads.
+    - C the first breakdown, when there is more than one.
+    - D the second drop or chorus; F the last one (3 or more); E the one
+      before the last (4 or more).
+    - Pads C to F still empty take the points left over: drops and choruses
+      first, then breakdowns, then builds, in time order across the pads.
 
-def pick_for_pads(points: Sequence[NewCue], n: int = len(PADS)) -> list[NewCue]:
-    """At most `n` points, in time order: the Intro, the first Drop or Chorus,
-    the Outro, the first Breakdown and the Intro end first, then later
-    sections, builds and the countdown."""
-    ranked = sorted(points, key=_pad_rank)
-    return sorted(ranked[:n], key=lambda p: p.ms)
+    Only HOT_ROLES points are used; other points are left out.
+    """
+
+    def of(*roles: str) -> list[NewCue]:
+        return sorted((pt for pt in points if role_of(pt.comment) in roles), key=lambda pt: pt.ms)
+
+    intro, drops, downs, builds, outro = (
+        of("Intro"),
+        of("Drop", "Chorus"),
+        of("Breakdown"),
+        of("Build"),
+        of("Outro"),
+    )
+    slots: dict[str, NewCue] = {}
+    if intro:
+        slots["A"] = intro[0]
+    if drops:
+        slots["B"] = drops[0]
+    if len(downs) >= 2:
+        slots["C"] = downs[0]
+    if len(drops) >= 2:
+        slots["D"] = drops[1]
+    if len(drops) >= 4:
+        slots["E"] = drops[-2]
+    if len(drops) >= 3:
+        slots["F"] = drops[-1]
+    if downs:
+        slots["G"] = downs[-1]
+    if outro:
+        slots["H"] = outro[-1]
+    used = set(slots.values())
+    rest = [pt for pt in [*drops, *downs, *builds] if pt not in used]
+    free = [letter for letter in "CDEF" if letter not in slots]
+    fill = sorted(rest[: len(free)], key=lambda pt: pt.ms)
+    slots.update(zip(free, fill, strict=False))
+    return sorted(((PAD_KINDS[k], pt) for k, pt in slots.items()), key=lambda kp: kp[0])
 
 
 def assign_pads(
     beat_ms: Sequence[int],
-    points: Sequence[NewCue],
+    pads: Sequence[tuple[int, NewCue]],
     hot_cues: Sequence[tuple[str, int, int]],
 ) -> HotCuePlan:
-    """Pads for the points, in time order from A (the maintainer's choice, D-36).
+    """Check each (Kind, point) of `layout_pads` against the track's hot cues.
 
-    `hot_cues` are the track's (ID, Kind, InMsec). A point with a hot cue
-    within MIN_GAP_BEATS already has one: it is kept as it is, and the point
-    still uses up its pad in the order. A point whose pad holds another cue is
-    a conflict. Points after pad H are left out.
+    `hot_cues` are the track's (ID, Kind, InMsec). A point with a hot cue on
+    any pad within MIN_GAP_BEATS already has one: it is kept as it is. A
+    point whose pad holds another cue is a conflict.
     """
     by_pad = {kind: (cid, nearest_beat(beat_ms, ms)) for cid, kind, ms in hot_cues}
     covered_beats = [b for _, b in by_pad.values()]
     add: list[tuple[int, NewCue]] = []
     conflicts: list[tuple[int, NewCue, str]] = []
-    for pad, point in zip(PADS, points, strict=False):
+    for pad, point in pads:
         if any(abs(point.beat - b) < MIN_GAP_BEATS for b in covered_beats):
             continue
         if pad in by_pad:

@@ -12,17 +12,34 @@ cues**, **hot cues** or **both**, at:
 
 - the mix points: the start of the intro, the end of the intro, the start
   of the outro, and 32 and 16 bars before the end;
-- the sections (`sections`, default drop, breakdown and chorus): every
-  **Drop** (a Chorus phrase of an EDM, high-mood track), **Breakdown** (a
-  Down phrase), **Chorus** (a Chorus phrase of a vocal, mid or low-mood
-  track) and, if asked, **Build** (an Up phrase). Repeats are numbered:
-  "Drop 2". Every cue is on the first beat of a bar.
+- the sections (`sections`, default all four): the start of each run of
+  **Drop** (Chorus phrases of an EDM, high-mood track), **Breakdown** (Down
+  phrases), **Chorus** (Chorus phrases of a vocal, mid or low-mood track)
+  and **Build** (Up phrases); several phrases in a row get one cue. Repeats
+  are numbered: "Drop 2". Every cue is on the first beat of a bar.
 
-Hot cues: at most eight pads, so the Intro, the first drop or chorus, the
-Outro, the first breakdown and the Intro end win first, then later
-sections, builds and the countdown; they go on pads in time order from A
-(A usually already sits on the intro and is kept). A pad holding another
-cue is never changed unless the user says so for that track.
+**Memory cues get every point. Hot cues only go where a DJ jumps to**
+(D-39), never the Intro end or the countdown, on a fixed bank so the same
+pad always means the same thing:
+
+| Pad | Holds |
+| --- | --- |
+| A | Intro |
+| B | First drop or chorus |
+| C | First breakdown (when there are two or more) |
+| D | Second drop or chorus |
+| E | The drop or chorus before the last (four or more) |
+| F | Last drop or chorus (three or more) |
+| G | Last breakdown |
+| H | Outro |
+
+Pads C to F left empty take the other drops or choruses, then breakdowns,
+then builds, in time order. Show this table once when hot cues come up. A
+pad holding another cue is never changed unless the user says so for that
+track. Hot cues TrackChat added before this layout (for example on "16
+bars left") are moved only with `redo_hot_cues: true`: it removes hot cues
+with TrackChat's point names that aren't in the layout, keeps the user's
+own named cues, and lists each removal as a `-` line.
 
 Tools: `get_library_status`, `list_cue_colour_schemes`, `get_phrases`,
 `plan_phrase_cues`, `plan_remove_cues`, `apply_plan`, `search_tracks`,
@@ -60,7 +77,9 @@ call `apply_plan` again unless the user asks.
    they can add `cue_colour_scheme = "<name>"` to TrackChat's config.toml
    (the path is in `get_library_status`). If they switch schemes and want
    their earlier TrackChat cues to match, plan with `recolour: true` and
-   `max_existing_cues: null`.
+   `max_existing_cues: null`. If the user has hot cues from an earlier
+   TrackChat run (countdown or Intro end hot cues), offer `redo_hot_cues:
+   true` with `max_existing_cues: null`.
 3. Agree the cue type (`cue_type`: `memory`, `hot` or `both`) and the
    tracks: by default every track with at most one cue
    (`max_existing_cues: 1`, no `track_ids` or `query`). Tracks that

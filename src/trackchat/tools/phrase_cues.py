@@ -94,6 +94,13 @@ def _colour_name(c: core_cues.Cue) -> str | None:
     return next((name for name, n in table.items() if n == number), None)
 
 
+def _trackchat_name(comment: str) -> bool:
+    """A point name TrackChat gives its cues ("Intro", "Drop 2", "16 bars left")."""
+    return comment == "Intro end" or (
+        cue_schemes.role_of(comment) is not None or cue_schemes.parse_bars_left(comment) is not None
+    )
+
+
 def _target_colour(comment: str, bars: Sequence[int], scheme: cue_schemes.Scheme) -> str | None:
     """The scheme's colour for an existing cue TrackChat named, or None."""
     own = cue_schemes.parse_bars_left(comment)
@@ -135,6 +142,7 @@ def _track_cues(
     replace: bool,
     sections: Sequence[str] = phrase_cues.DEFAULT_SECTIONS,
     recolour: bool = False,
+    redo: bool = False,
 ) -> TrackCues:
     out = TrackCues()
     if a.structure is None:
@@ -142,14 +150,15 @@ def _track_cues(
     beat_ms = [b.ms for b in a.beats]
     marks = _marks(a)
 
-    def points(memory_ms: Sequence[int]) -> list[NewCue]:
+    def points(memory_ms: Sequence[int], *, hot: bool = False) -> list[NewCue]:
+        # Hot cues have no Intro end or countdown, so those can't crowd out a section.
         found = phrase_cues.plan_cues(
             beat_ms,
             marks,
             a.structure.end_beat if a.structure else 0,
             memory_ms,
-            bars_left=bars,
-            intro_end=intro_end,
+            bars_left=() if hot else bars,
+            intro_end=intro_end and not hot,
             mood=a.structure.mood if a.structure else None,
             sections=sections,
             scheme=scheme,
@@ -161,11 +170,20 @@ def _track_cues(
     if cue_type in ("hot", "both"):
         hot = [c for c in existing if c.is_hot and not c.is_loop]
         by_id = {c.id: c for c in existing}
-        pads = phrase_cues.assign_pads(
-            beat_ms,
-            phrase_cues.pick_for_pads(points([])),
-            [(c.id, c.kind, c.in_ms) for c in hot],
-        )
+        layout = phrase_cues.layout_pads(points([], hot=True))
+        if redo:  # D-39: TrackChat's own hot cues are laid out again
+            ours = [c for c in hot if _trackchat_name(c.comment)]
+            in_place = {
+                c.id
+                for c in ours
+                for kind, pt in layout
+                if c.kind == kind
+                and abs(phrase_cues.nearest_beat(beat_ms, c.in_ms) - pt.beat)
+                < phrase_cues.MIN_GAP_BEATS
+            }
+            out.remove += [c for c in ours if c.id not in in_place]
+            hot = [c for c in hot if c.id in in_place or not _trackchat_name(c.comment)]
+        pads = phrase_cues.assign_pads(beat_ms, layout, [(c.id, c.kind, c.in_ms) for c in hot])
         out.add += pads.add
         for kind, cue, old in pads.conflicts:
             if replace:
@@ -282,6 +300,7 @@ def plan_phrase_cues(
     sections: list[Section] | None = None,
     colour_scheme: str | None = None,
     recolour: bool = False,
+    redo_hot_cues: bool = False,
 ) -> Plan:
     """Cues at the intro, the end of the intro, the outro, N bars before the
     end and the start of each drop, breakdown or chorus, from Rekordbox's
@@ -299,6 +318,8 @@ def plan_phrase_cues(
     replace = set(replace_hot_cues_on or [])
     if replace and cue_type == "memory":
         raise PluginError(ErrorCode.INVALID_INPUT, "replace_hot_cues_on needs cue_type hot or both")
+    if redo_hot_cues and cue_type == "memory":
+        raise PluginError(ErrorCode.INVALID_INPUT, "redo_hot_cues needs cue_type hot or both")
     unknown = sorted(replace - set(idx.by_id))
     if unknown:
         raise PluginError(ErrorCode.NOT_FOUND, f"no track with ID {unknown[0]}")
@@ -350,6 +371,7 @@ def plan_phrase_cues(
             replace=t.id in replace,
             sections=wanted_sections,
             recolour=recolour,
+            redo=redo_hot_cues,
         )
         if tc.conflicts:
             conflicts[t.id] = tc
@@ -398,9 +420,17 @@ def plan_phrase_cues(
         )
     if cue_type in ("hot", "both"):
         warnings.append(
-            "Hot cues go on pads in time order from A. A point with a hot cue within two beats "
-            "keeps that cue; a pad holding another cue is never changed unless the track is in "
-            "replace_hot_cues_on."
+            "Hot cues only go where you jump to, on fixed pads: A Intro, B first drop or "
+            "chorus, C first breakdown, D second drop or chorus, E and F the last drops or "
+            "choruses, G last breakdown, H Outro; empty pads C to F take other drops, "
+            "breakdowns, then builds. The Intro end and the countdown are memory cues only. A "
+            "point with a hot cue within two beats keeps that cue; a pad holding another cue "
+            "is never changed unless the track is in replace_hot_cues_on"
+            + (
+                ", and redo_hot_cues removes TrackChat-named hot cues that aren't in this layout."
+                if redo_hot_cues
+                else "."
+            )
         )
     if n_remove:
         warnings.append(
@@ -421,12 +451,6 @@ def plan_phrase_cues(
             f"{len(conflicts)} track(s) have hot cue pads already taken{more}; ask the user, "
             "track by track, which to replace, then plan again with replace_hot_cues_on: "
             + "; ".join(lines)
-        )
-    if cue_type in ("hot", "both"):
-        warnings.append(
-            "With more than eight points, the pads go to the Intro, the first drop or chorus, "
-            "the Outro, the first breakdown and the Intro end first, then later sections, "
-            "builds and the countdown."
         )
     if colours:
         rows = ", ".join(f"{point} {colour}" for point, colour in scheme.rows(bars))
