@@ -66,7 +66,8 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-26 | **The Claude desktop app is the standard client, through its own local MCP config** (maintainer's decision 2026-12-09, T28). `uv tool install git+https://github.com/glyfnet/trackchat` installs the package; `trackchat desktop install` adds `mcpServers.trackchat` to the desktop app's `claude_desktop_config.json`, running `<sys.executable> -m trackchat` with the shell's PATH (§4, "Desktop app entry"). It keeps every other key, copies the old file to `<data_dir>/desktop-config-backups/` (last 10), writes atomically, and refuses a temporary `uvx` environment. `trackchat doctor` adds a `desktop` line. The plugin stays for Claude Code and the directory listing (*superseded by D-27: the plugin is skills only*). | The desktop app's chat ignores a plugin's local MCP server (Anthropic's plugin platform-support table, checked 2026-12-09), and the directory no longer accepts desktop extensions (MCPB). A localhost URL can't work as a connector: connectors must be `https://` and are reached from Anthropic's cloud. The desktop app's own config does start local servers on the user's computer. Trade-offs: `uv tool install` resolves from `pyproject.toml`, not `uv.lock`, so rekordbox-edit, pyrekordbox and mcp stay exactly pinned (NFR-05) but transitive packages may float; chat gets the tools without the skills; the guard hook (D-21) doesn't run there, though chat has no file-editing tools unless the user adds some. |
 | D-27 | **Desktop chat only; the plugin is skills only** (maintainer's decision 2026-12-09, T29; supersedes D-14, D-21 and D-24, and the plugin half of D-26). The plugin drops `mcpServers` and both hooks (`hooks.json`, `guard.py`, `check_uv.sh`); it carries the nine skills, installed in the desktop app under Customize > Plugins. The server comes only from `trackchat desktop install` (D-26). `/trackchat:setup` gives the user the terminal commands and checks the result with `get_library_status`, because chat can't run commands on the user's computer. FR-57 is withdrawn. | The maintainer wants TrackChat used only from the desktop app's chat. There, a plugin's local server and hooks are ignored, so keeping them only served Claude Code. The guard hook's job (FR-03 holding in practice) is moot in chat, which has no file-editing tools unless the user adds some; the README says not to let such a tool change the config. `apply_plan` still refuses while `writes_enabled` is false. Claude Code support is in git history before T29. |
 | D-28 | **The user turns writes on from chat by confirming in a dialog outside it** (maintainer's decision 2026-12-09, T31; replaces §5's "no MCP tool can change it"). `enable_writes` takes no input. It opens a native dialog on the user's computer with fixed text: macOS `osascript` `display dialog`, with Cancel as the default button and giving up after 45 s; Windows `WScript.Shell.Popup` (Yes/No, No default, on top, 45 s). Only **Turn on writes** / Yes sets `writes_enabled = true`. Cancel, a timeout or no dialog (other platforms) leave it off, and the result tells Claude not to ask again unless the user does. `disable_writes` needs no confirmation. `trackchat writes on\|off` does the same from a terminal. | Editing `config.toml` by hand was the main setup hurdle for desktop chat users. The rule existed so that text Claude reads (track comments, pasted tracklists, web pages) can't turn writes on. A dialog the server opens itself keeps that: Claude can neither answer it nor put words in it. MCP elicitation forms were rejected: the SDK warns that the client, which may be an agent, decides how to answer them, so they don't prove a person agreed. A plain tool would rely on the desktop app's per-tool approval, which users can set to always allow. Previews, `apply_plan`'s checks and backups are unchanged. |
-| D-29 | **TrackChat never writes to a USB stick; Rekordbox does** (maintainer's decision 2026-12-09, T32, option A of three). `check_usb_ready` checks a folder of playlists for a stick (§9.11) and the `usb` skill builds that folder with ordinary playlist plans, then tells the user to sync the stick from Rekordbox. The plugin now carries ten skills. | A stick needs two reverse-engineered databases (`export.pdb` and the encrypted OneLibrary `exportLibrary.db`) plus per-track analysis files, and the CDJ-3000X reads only OneLibrary. No open-source writer has a player test of a new OneLibrary, a bad stick shows up at the gig, and Rekordbox 7.3 already keeps both libraries in step (survey, "USB sticks and Rekordbox sync"). Rejected: reading the stick to compare it with the library (needs a new dependency and the OneLibrary key), and writing the stick. |
+| D-29 | **TrackChat never writes to a USB stick; Rekordbox does** (maintainer's decision 2026-12-09, T32, option A of three). `check_usb_ready` checks a folder of playlists for a stick (§9.11) and the `usb` skill builds that folder with ordinary playlist plans, then tells the user to sync the stick from Rekordbox. The plugin now carries ten skills. | A stick needs two reverse-engineered databases (`export.pdb` and the encrypted OneLibrary `exportLibrary.db`) plus per-track analysis files, and the CDJ-3000X reads only OneLibrary. No open-source writer has a player test of a new OneLibrary, a bad stick shows up at the gig, and Rekordbox 7.3 already keeps both libraries in step (survey, "USB sticks and Rekordbox sync"). Rejected: writing the stick. Reading the stick was first rejected, then chosen in D-30. |
+| D-30 | **Read the stick's `export.pdb` to compare it with the library** (maintainer's decision 2026-12-10, T33, option B). `device/pdb.py` is TrackChat's own read-only DeviceSQL reader, decoding only tracks, their lookup tables, playlists and entries (§6.5); `compare_usb` reports what a Rekordbox sync would change (§9.12). OneLibrary is not read: it is encrypted with a key whose derivation is disputed, and Rekordbox keeps both libraries in step. Nothing on a stick is opened for writing, and its SQLite files are never opened at all. | There was no maintained Python reader to pin: `rekordbox-pdb` isn't on PyPI, and pyrekordbox 0.4.4 has none. The format is well documented by the community and the reader is small, pure and checked against the maintainer's stick (survey). It adds no dependency. |
 
 ## 3. Architecture
 
@@ -361,6 +362,27 @@ These rules apply to every write that doesn't go through rekordbox-edit:
    them, and fill in the empty-value constants Rekordbox uses (survey)
    rather than NULL.
 
+### 6.5 USB stick reader (`device/`, D-30)
+
+`device/stick.py` finds sticks: mounted volumes (`/Volumes/*` on macOS,
+`D:` to `Z:` on Windows, `/media/$USER/*` and `/run/media/$USER/*`
+elsewhere) with `PIONEER/rekordbox/export.pdb`. `compare_usb` takes a
+volume name or path, or uses the only stick plugged in.
+
+`device/pdb.py` reads `export.pdb` as bytes (pure; no imports beyond the
+standard library). From the header's table pointers it walks each table's
+page chain (`next_page` until `last_page`), skips index pages (flags bit
+0x40), and reads row groups of 16 from the page end: the low 13 bits of the
+u32 at 0x18 give the row slots, and a present-flags word per group skips
+deleted rows. Strings are DeviceSQL short ASCII, long ASCII (0x40) or long
+UTF-16LE (0x90). Decoded: track rows (title, IDs into the artist, album,
+genre, label and key tables, comment, file path, tempo ×100, length,
+rating, bitrate, sample rate, file size, date added, analysis path),
+playlist tree rows and playlist entries (ordered by entry index). Anything
+unexpected raises `PdbError`, which the tool reports as `INVALID_INPUT`.
+Offsets follow Deep Symmetry's `rekordbox_pdb.ksy` and are checked on the
+maintainer's stick (survey).
+
 ## 7. Data models (`models/`)
 
 All models are Pydantic v2 with `extra="forbid"`. Tool input and output
@@ -493,6 +515,7 @@ depth-limited too.
 | `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, strict_duplicates?, offset, limit}` → `{checked_tracks, totals, missing_files, duplicates: [{key, reason: same_file\|same_name, copies}], untagged: [{track, missing}], untagged_by_reason}`. `offset`/`limit` page each list separately | `core/duplicates.py`, filesystem `stat` |
 | `check_gig_ready` | R | FR-80 | `{playlist, older_players?, min_bitrate=320, offset, limit}` → `{playlist, track_count, total_length_s, bpm_range, ready, totals, issues: [{position, track, format, bitrate, sample_rate, problems, blocking}], options}` | `core/gig.py`, `reads.cue_counts`, filesystem `stat` |
 | `check_usb_ready` | R | FR-88 | `{playlist (folder or playlist), usb_capacity_gb?, older_players?, min_bitrate=320, offset, limit}` → `{root, playlist_count, playlists: [{path, track_count, ready, totals}] (≤200), track_count, total_bytes, total_length_s, capacity_bytes, fits, ready, totals, issues: [{track, format, bitrate, sample_rate, file_bytes, problems, blocking, playlists}], options}` | `core/usb.py` (§9.11), `reads.cue_counts`, filesystem `stat` |
+| `compare_usb` | R | FR-89 | `{stick?, playlist?, offset, limit}` → `{stick, has_onelibrary, compared: export.pdb, root, stick_track_count, stick_playlist_count, in_sync, totals, playlists (only those a sync would change; `totals.same` counts the rest): [{path, kind, stick_path, status: different\|missing_on_stick, to_add, to_remove, order_differs}], only_on_stick, tracks: [{problem: not_on_stick\|file_missing\|stale, track: {id, artist, title}, stick_path (file_missing only), fields: [{field, library, stick}], playlists (up to 3), playlist_count}]}` | `device/pdb.py` (§6.5), `core/usb_compare.py` (§9.12) |
 | `list_history` | R | FR-81 | `{since?, until?, offset, limit≤200}` → `{total, offset, sessions: [{id, name, date, track_count}]}`, newest first; folders are left out | `reads.history_sessions` |
 | `get_history_tracks` | R | FR-81 | `{session (ID, exact name, or a date with one session), offset, limit}` → `{session, total, offset, tracks}` in play order | `reads.history_songs` |
 | `match_tracklist` | R | FR-82 | `{tracklist (up to 500 lines), offset, limit}` → `{total_lines, counts, owned_track_ids, missing_lines, lines: [{line_no, input, artist, title, status: owned\|maybe\|missing, matches: [{track, score}]}]}` | `core/tracklist.py` |
@@ -742,6 +765,24 @@ for Rekordbox's analysis files, artwork and databases (an allowance, not a
 measurement). Capacity is in decimal GB, as sticks are sold. The stick is
 never read or written (D-29).
 
+### 9.12 Library against stick (`usb_compare.py`, FR-89, T33)
+
+**Tracks** match by file name and length (Rekordbox copies a file under its
+own name), then by normalised artist and title within 1 s, each stick track
+used once. **Playlists** match by path, then (with a folder given) by the
+path inside that folder, then by a name only one stick playlist has; text
+is compared NFC-normalised and case-folded. A playlist is `same`,
+`different` (`to_add`: library tracks missing from the stick's copy, or not
+on the stick at all; `to_remove`: stick entries no longer in the library's;
+`order_differs` for regular playlists only, since a smart playlist's order
+is arbitrary) or `missing_on_stick`. `only_on_stick` lists unmatched stick
+playlists: all of them without a folder, otherwise those beside a matched
+one. Per track: `not_on_stick`, `file_missing` (the stick's database lists
+a file the stick lacks) and `stale` with the fields that differ (title,
+artist, album, genre, comment as folded text; BPM beyond 0.05; key as a
+parsed key when both parse, else as text; rating). Without a folder, only
+library playlists whose path matches a stick playlist are compared.
+
 ## 10. Safety model (`safety/`)
 
 ### 10.1 Plan store
@@ -837,7 +878,7 @@ skill being followed (requirements §1.7).
 | `clean-tags` (FR-64) | `/trackchat:clean-tags [scope]` | Find common patterns (`(Original Mix)`, double spaces, trailing spaces, ALL CAPS, `feat.` variants, missing genre). Propose one `plan_track_edit` per pattern and apply each after confirmation. |
 | `health-check` (FR-65) | `/trackchat:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
 | `gig-ready` (FR-66, FR-80) | `/trackchat:gig-ready <playlist>` | Call `check_gig_ready` (asking about older players only if it matters), give the verdict, list blocking problems then grouped warnings, and offer fixes: relink, convert, remove a repeated entry; analysis and cues are fixed in Rekordbox. |
-| `usb` (FR-88, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
+| `usb` (FR-88, FR-89, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; `compare_usb` with a plugged-in stick; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
@@ -918,6 +959,17 @@ of every `djmdMyTag` and `djmdSongMyTag` row in the fixture: `Attribute`,
 `TrackNo` is set. T15 reads these instead of guessing. It also records
 the `djmdKey` spellings and the maximum `Rating`, so a library that
 differs from the survey shows up.
+
+**USB stick (T33).** `make fixture-usb [USB_ARGS="--volume /Volumes/NAME"]`
+runs `scripts/make_usb_fixture.py`. It refuses while Rekordbox runs (it may
+be syncing the stick), copies every file in the stick's `PIONEER/rekordbox/`
+with `shutil.copy2` (no file on the stick is opened for writing), lists each
+file under `/Contents` with its size in `contents.tsv` (no audio is copied),
+and writes `manifest.json`, all under the git-ignored `tests/fixtures/usb/`
+(about 16 MB for the maintainer's 2,721-track stick).
+`tests/integration/test_usb_compare.py` skips without it. Unit tests build
+synthetic `export.pdb` files (`tests/unit/pdb_builder.py`), so the reader is
+tested on CI.
 
 ### 12.2 Test strategy (NFR-06)
 
@@ -1000,6 +1052,7 @@ Every task ends with `make check` passing.
 | T30 | *Done 2026-12-09.* `fuzzy_text` (ranked, typo-tolerant search, refused by plans) and `list_values` (with `exact_spelling`); the find and clean-tags skills use them | FR-86, FR-87 |
 | T31 | *Done 2026-12-09.* `enable_writes` (native confirmation dialog), `disable_writes`, `trackchat writes on\|off`; status, doctor, `WRITES_DISABLED` and the edit, playlist and setup skills offer it | FR-03, D-28 |
 | T32 | *Done 2026-12-09.* USB readiness: `check_usb_ready` and the `usb` skill; research on stick formats in the survey | FR-88, D-29 |
+| T33 | *Done 2026-12-10.* `compare_usb` with TrackChat's own `export.pdb` reader; `make fixture-usb` copies a stick's database files; the `usb` skill compares before syncing | FR-89, D-30 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -1049,6 +1102,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-86 | §7.1 `fuzzy_text`, §9.9, `search_tracks`, T30 |
 | FR-87 | §9.10, `list_values`, T30 |
 | FR-88 | D-29, §9.11, `check_usb_ready`, `usb` skill, T32 |
+| FR-89 | D-30, §6.5, §9.12, `compare_usb`, `usb` skill, T33 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |

@@ -1,21 +1,22 @@
 ---
 name: usb
-description: Get a Pioneer USB stick ready for a gig, such as "sync my Friday set and all my unplayed techno to my USB", "what should go on my stick for CDJ-3000s?" or "will this folder fit on a 64 GB stick?". Builds a folder of playlists for the stick, checks every track will play and that it all fits, then tells the user how to let Rekordbox sync the stick. TrackChat never writes to the stick itself. Use when the user mentions a USB stick, syncing or exporting to USB, or CDJs reading a drive.
+description: Get a Pioneer USB stick ready for a gig, such as "sync my Friday set and all my unplayed techno to my USB", "what's out of date on my stick?" or "will this folder fit on a 64 GB stick?". Builds a folder of playlists for the stick, checks every track will play and that it all fits, compares a plugged-in stick with the library, then tells the user how to let Rekordbox sync the stick. TrackChat never writes to the stick itself. Use when the user mentions a USB stick, syncing or exporting to USB, or CDJs reading a drive.
 argument-hint: <what should go on the stick>
 ---
 
-# Get a USB stick ready (FR-88, FR-80, FR-30 to FR-33)
+# Get a USB stick ready (FR-88, FR-89, FR-80, FR-30 to FR-33)
 
 TrackChat prepares what goes on the stick and checks it; Rekordbox writes
 the stick (D-29). A Pioneer stick carries two libraries (the older
 `export.pdb` and the newer OneLibrary), and the newest players read only
-OneLibrary, so only Rekordbox can be trusted to write both. **Never offer
-to copy files to the stick, write its database, or ask for access to the
-stick's folder.** If the user asks why, say this plainly.
+OneLibrary, so only Rekordbox can be trusted to write both. TrackChat only reads the
+stick (`compare_usb`). **Never offer to copy files to the stick, write
+its database, or ask for access to the stick's folder.** If the user asks
+why, say this plainly.
 
 Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
 `search_tracks`, `plan_playlist_change`, `apply_plan`, `check_usb_ready`,
-`plan_relink`, `plan_convert`, `enable_writes`.
+`compare_usb`, `plan_relink`, `plan_convert`, `enable_writes`.
 
 If these tools aren't available in this chat, don't ask for folder or file
 access to Rekordbox: follow the `setup` skill instead.
@@ -78,7 +79,26 @@ access to Rekordbox: follow the `setup` skill instead.
      entry.
    Run `check_usb_ready` again after fixes.
 
-6. **Hand over to Rekordbox.** Tell the user, in short steps:
+6. **Compare with the stick**, if it's plugged in (or when the user asks
+   "what's out of date on my stick?"): `compare_usb` with `playlist` set
+   to the stick's folder, and `stick` if several sticks are plugged in.
+   Without a folder it matches playlists by path. Lead with **in sync** or
+   what a sync will change:
+   - Playlists `missing_on_stick` (new), `different` (with `to_add`,
+     `to_remove`, or `order_differs`) and `only_on_stick` (no longer in the
+     library; Rekordbox may keep them until the user deletes them from the
+     stick).
+   - Tracks: `not_on_stick` (will be copied), `stale` (tag changes, from
+     `fields`: show library and stick values, grouped by field when there
+     are many) and `file_missing` (the stick's database lists a file that
+     isn't there: re-export it from Rekordbox).
+   - If `has_onelibrary` is false and they play a CDJ-3000X (or XDJ-AZ,
+     OPUS-QUAD, OMNIS-DUO), say the stick needs re-exporting from
+     Rekordbox 7.2.11 or later, or those players won't see the library.
+   Smart playlists show as `different` whenever their matches changed
+   since the last sync; that's expected.
+
+7. **Hand over to Rekordbox.** Tell the user, in short steps:
    - Open Rekordbox and plug in the stick.
    - Add the folder to the stick (drag it onto the stick in the left-hand
      tree, or use Sync Manager), unless it is already on the stick.
@@ -95,5 +115,6 @@ access to Rekordbox: follow the `setup` skill instead.
   sync. After later edits, remind the user to plug the stick in with
   Rekordbox open.
 - `check_usb_ready` reads only the library and the audio files on the
-  computer. It doesn't read the stick, so it can't say what's already
-  there.
+  computer. `compare_usb` reads the stick's `export.pdb` (the library a
+  CDJ-3000 reads), not OneLibrary; Rekordbox keeps the two in step.
+- After the user syncs, `compare_usb` again should report in sync.

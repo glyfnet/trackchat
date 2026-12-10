@@ -28,7 +28,7 @@ from trackchat.models.query import TrackQuery
 from trackchat.models.status import LibraryStatus
 from trackchat.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from trackchat.models.tracklist import TracklistMatch
-from trackchat.models.usb import UsbReadiness
+from trackchat.models.usb import UsbComparison, UsbReadiness
 from trackchat.models.values import ValueList
 from trackchat.models.writes import WritesResult
 from trackchat.runtime import Runtime
@@ -337,6 +337,26 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             offset,
             limit,
         )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def compare_usb(
+        stick: str | None = None,
+        playlist: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> UsbComparison:
+        """Compare a plugged-in Pioneer USB stick with the library: what a Rekordbox
+        sync would change. stick: the volume name or path (default: the only stick
+        plugged in). playlist: the library folder or playlist meant for the stick;
+        without it, library playlists are matched to stick playlists by path. Per
+        playlist: same, different (to_add, to_remove, order_differs) or
+        missing_on_stick; only_on_stick lists stick playlists with no library match.
+        Per track: not_on_stick, file_missing (in the stick's database, file gone) or
+        stale (tags differ: fields shows library and stick values). Reads the stick's
+        export.pdb (what a CDJ-3000 reads) and never writes to the stick;
+        has_onelibrary says whether it also has OneLibrary, which the CDJ-3000X needs."""
+        return await rt.run(usb.compare_usb, rt, stick, playlist, offset, limit)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary

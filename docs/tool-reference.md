@@ -14,6 +14,7 @@ that token after the user agrees (spec §10).
 | [`check_library`](#check_library) | read-only |
 | [`check_quality`](#check_quality) | read-only |
 | [`check_usb_ready`](#check_usb_ready) | read-only |
+| [`compare_usb`](#compare_usb) | read-only |
 | [`disable_writes`](#disable_writes) | writes |
 | [`enable_writes`](#enable_writes) | writes |
 | [`export_playlist`](#export_playlist) | read-only |
@@ -2491,6 +2492,325 @@ Output:
     "options"
   ],
   "title": "UsbReadiness",
+  "type": "object"
+}
+```
+
+</details>
+
+## compare_usb
+
+Compare a plugged-in Pioneer USB stick with the library: what a Rekordbox sync would change. stick: the volume name or path (default: the only stick plugged in). playlist: the library folder or playlist meant for the stick; without it, library playlists are matched to stick playlists by path. Per playlist: same, different (to_add, to_remove, order_differs) or missing_on_stick; only_on_stick lists stick playlists with no library match. Per track: not_on_stick, file_missing (in the stick's database, file gone) or stale (tags differ: fields shows library and stick values). Reads the stick's export.pdb (what a CDJ-3000 reads) and never writes to the stick; has_onelibrary says whether it also has OneLibrary, which the CDJ-3000X needs.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `stick` | string or null |  | `null` |
+| `playlist` | string or null |  | `null` |
+| `offset` | integer |  | `0` |
+| `limit` | integer or null |  | `null` |
+
+Returns `UsbComparison`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "limit": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Limit"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "playlist": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Playlist"
+    },
+    "stick": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stick"
+    }
+  },
+  "title": "compare_usbArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "UsbFieldDiff": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "library": {
+          "title": "Library",
+          "type": "string"
+        },
+        "stick": {
+          "title": "Stick",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "library",
+        "stick"
+      ],
+      "title": "UsbFieldDiff",
+      "type": "object"
+    },
+    "UsbPlaylistDiff": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "order_differs": {
+          "title": "Order Differs",
+          "type": "boolean"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "stick_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stick Path"
+        },
+        "to_add": {
+          "title": "To Add",
+          "type": "integer"
+        },
+        "to_remove": {
+          "title": "To Remove",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "stick_path",
+        "status",
+        "to_add",
+        "to_remove",
+        "order_differs"
+      ],
+      "title": "UsbPlaylistDiff",
+      "type": "object"
+    },
+    "UsbTrackDiff": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/UsbFieldDiff"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "playlist_count": {
+          "title": "Playlist Count",
+          "type": "integer"
+        },
+        "playlists": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Playlists",
+          "type": "array"
+        },
+        "problem": {
+          "title": "Problem",
+          "type": "string"
+        },
+        "stick_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stick Path"
+        },
+        "track": {
+          "$ref": "#/$defs/UsbTrackRef"
+        }
+      },
+      "required": [
+        "problem",
+        "track",
+        "stick_path",
+        "fields",
+        "playlists",
+        "playlist_count"
+      ],
+      "title": "UsbTrackDiff",
+      "type": "object"
+    },
+    "UsbTrackRef": {
+      "additionalProperties": false,
+      "properties": {
+        "artist": {
+          "title": "Artist",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "artist",
+        "title"
+      ],
+      "title": "UsbTrackRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "compared": {
+      "title": "Compared",
+      "type": "string"
+    },
+    "has_onelibrary": {
+      "title": "Has Onelibrary",
+      "type": "boolean"
+    },
+    "in_sync": {
+      "title": "In Sync",
+      "type": "boolean"
+    },
+    "limit": {
+      "title": "Limit",
+      "type": "integer"
+    },
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "only_on_stick": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Only On Stick",
+      "type": "array"
+    },
+    "playlists": {
+      "items": {
+        "$ref": "#/$defs/UsbPlaylistDiff"
+      },
+      "title": "Playlists",
+      "type": "array"
+    },
+    "root": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Root"
+    },
+    "stick": {
+      "title": "Stick",
+      "type": "string"
+    },
+    "stick_playlist_count": {
+      "title": "Stick Playlist Count",
+      "type": "integer"
+    },
+    "stick_track_count": {
+      "title": "Stick Track Count",
+      "type": "integer"
+    },
+    "totals": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Totals",
+      "type": "object"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/UsbTrackDiff"
+      },
+      "title": "Tracks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "stick",
+    "has_onelibrary",
+    "compared",
+    "root",
+    "stick_track_count",
+    "stick_playlist_count",
+    "in_sync",
+    "totals",
+    "playlists",
+    "only_on_stick",
+    "tracks",
+    "offset",
+    "limit"
+  ],
+  "title": "UsbComparison",
   "type": "object"
 }
 ```
