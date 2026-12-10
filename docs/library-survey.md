@@ -467,6 +467,26 @@ tempo ×100. Comments matched the library for 97% of tracks.
   `2026-12-10 05:14:05.326 +00:00`. Rekordbox stamped a new
   `rb_local_usn` on the `contentCue` row and on the track's `djmdContent`
   row.
+- **Plain hot cue** (T39, 2026-12-10: the maintainer set hot cue B in
+  Rekordbox 7): `Kind` 2, `Color` -1, `ColorTableIndex`, `ActiveLoop`,
+  `BeatLoopSize`, `CueMicrosec` and `Comment` NULL; the JSON entry leaves
+  all of those out (no `Comment` key). The rest as for a memory cue.
+- **Cue colours** (T39, community-reported, not sampled: the maintainer
+  chose not to): rekordbox 7 keeps a hot cue's colour in
+  `ColorTableIndex` (the 16-colour picker: 1 blue, 5 light blue, 9 cyan, 14
+  teal, 18 teal-green, 22 green, 26 lime, 30 olive, 32 yellow, 38 orange, 42
+  red, 45 pink, 49 magenta, 56 purple, 60 light purple, 62 periwinkle; 0 or
+  NULL none), with `Color` -1 ([migration helper
+  #231](https://github.com/fantuz/rekordbox-migration-helper/issues/231));
+  a memory cue's in `Color` 0–7 (pink, red, orange, yellow, green, aqua,
+  blue, purple) with `ColorTableIndex` 0 ([rbxport
+  #656](https://github.com/chrisle/rbxport/pull/656)). The fixture's
+  coloured hot cues use 45, 46 and 6 with `ActiveLoop` 0. Check colours in
+  Rekordbox after the first apply.
+- TrackChat's own phrase memory cues were in the maintainer's live library
+  on 2026-12-10 (comments "Intro", "Intro end", "32 bars left", with
+  `rb_local_usn` stamped by pyrekordbox's commit) and Rekordbox opened it
+  normally afterwards.
 - **JSON order:** on all 57 fixture tracks with more than one cue, the
   `contentCue` JSON is in creation order (`created_at`), not by time or
   kind; new cues are appended.

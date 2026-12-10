@@ -30,6 +30,13 @@ class Cue:
     out_ms: int  # -1 for a point cue
     comment: str = ""
     colour: int | None = None  # ColorTableIndex
+    color: int | None = None  # Color: a memory cue's colour 0-7; -1 or 255 for none
+
+    @property
+    def coloured(self) -> bool:
+        if self.is_hot:
+            return bool(self.colour)
+        return self.color is not None and 0 <= self.color <= 7
 
     @property
     def is_hot(self) -> bool:

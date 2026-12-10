@@ -46,6 +46,7 @@ that token after the user agrees (spec §10).
 | [`plan_phrase_cues`](#plan_phrase_cues) | read-only |
 | [`plan_playlist_change`](#plan_playlist_change) | read-only |
 | [`plan_relink`](#plan_relink) | read-only |
+| [`plan_remove_cues`](#plan_remove_cues) | read-only |
 | [`plan_remove_duplicate_cues`](#plan_remove_duplicate_cues) | read-only |
 | [`plan_remove_tracks`](#plan_remove_tracks) | read-only |
 | [`plan_restore`](#plan_restore) | read-only |
@@ -6042,13 +6043,14 @@ Output:
 
 ## get_phrases
 
-A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bridge, Outro, with start time and length in bars), its cues, and the memory cues plan_phrase_cues would add.
+A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bridge, Outro, with start time and length in bars), its cues, the cues plan_phrase_cues would add for cue_type, and pads_taken: hot cues it would put on pads that already hold another cue.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `track_id` | string | yes | |
 | `bars_left` | list[integer] or null |  | `null` |
 | `intro_end` | boolean |  | `true` |
+| `cue_type` | "memory" \\| "hot" \\| "both" |  | `"memory"` |
 
 Returns `TrackPhrases`.
 
@@ -6073,6 +6075,16 @@ Input:
       ],
       "default": null,
       "title": "Bars Left"
+    },
+    "cue_type": {
+      "default": "memory",
+      "enum": [
+        "memory",
+        "hot",
+        "both"
+      ],
+      "title": "Cue Type",
+      "type": "string"
     },
     "intro_end": {
       "default": true,
@@ -6103,6 +6115,18 @@ Output:
         "at": {
           "title": "At",
           "type": "string"
+        },
+        "colour": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Colour"
         },
         "comment": {
           "title": "Comment",
@@ -6279,6 +6303,14 @@ Output:
         }
       ],
       "title": "Mood"
+    },
+    "pads_taken": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CueInfo"
+      },
+      "title": "Pads Taken",
+      "type": "array"
     },
     "phrases": {
       "items": {
@@ -10928,7 +10960,7 @@ Output:
 
 ## plan_phrase_cues
 
-Preview adding memory cues from Rekordbox's phrase analysis: Intro, Intro end (unless intro_end=false), Outro, and bars_left bars before the end (default 32 and 16). Only tracks with at most max_existing_cues cues (default 1: just the first cue; null: any track); no tracks or query means the whole collection. Hot cues are never changed, and points near an existing memory cue are left out. Show the plan to the user, then apply_plan.
+Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless intro_end=false), Outro and bars_left bars before the end (default 32 and 16), as memory cues, hot cues (pads in time order from A) or both. Coloured: Intro green, Intro end aqua, 32 bars left orange, 16 bars left red, Outro purple (colours=false for none; uncoloured cues with these names get coloured too). Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on to replace them. Show the plan, then apply_plan.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -10937,6 +10969,9 @@ Preview adding memory cues from Rekordbox's phrase analysis: Intro, Intro end (u
 | `max_existing_cues` | integer or null |  | `1` |
 | `bars_left` | list[integer] or null |  | `null` |
 | `intro_end` | boolean |  | `true` |
+| `cue_type` | "memory" \\| "hot" \\| "both" |  | `"memory"` |
+| `colours` | boolean |  | `true` |
+| `replace_hot_cues_on` | list[string] or null |  | `null` |
 
 Returns `Plan`.
 
@@ -11391,6 +11426,21 @@ Input:
       "default": null,
       "title": "Bars Left"
     },
+    "colours": {
+      "default": true,
+      "title": "Colours",
+      "type": "boolean"
+    },
+    "cue_type": {
+      "default": "memory",
+      "enum": [
+        "memory",
+        "hot",
+        "both"
+      ],
+      "title": "Cue Type",
+      "type": "string"
+    },
     "intro_end": {
       "default": true,
       "title": "Intro End",
@@ -11418,6 +11468,21 @@ Input:
         }
       ],
       "default": null
+    },
+    "replace_hot_cues_on": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Replace Hot Cues On"
     },
     "track_ids": {
       "anyOf": [
@@ -12919,6 +12984,700 @@ Input:
     "replace"
   ],
   "title": "plan_relinkArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "Change": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "default": null,
+          "title": "Before"
+        },
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Id"
+        }
+      },
+      "required": [
+        "label",
+        "field"
+      ],
+      "title": "Change",
+      "type": "object"
+    },
+    "Skip": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Id"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "Skip",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A preview. Nothing is written until apply_plan(token) (D-08, FR-50, FR-51).",
+  "properties": {
+    "affected_count": {
+      "title": "Affected Count",
+      "type": "integer"
+    },
+    "backs_up_share_files": {
+      "title": "Backs Up Share Files",
+      "type": "boolean"
+    },
+    "changes": {
+      "items": {
+        "$ref": "#/$defs/Change"
+      },
+      "title": "Changes",
+      "type": "array"
+    },
+    "changes_total": {
+      "title": "Changes Total",
+      "type": "integer"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "track_edit",
+        "my_tags",
+        "playlist",
+        "relink",
+        "remove",
+        "import",
+        "convert",
+        "restore",
+        "cues",
+        "merge",
+        "upgrade"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "needs_count_confirmation": {
+      "title": "Needs Count Confirmation",
+      "type": "boolean"
+    },
+    "needs_file_delete_confirmation": {
+      "title": "Needs File Delete Confirmation",
+      "type": "boolean"
+    },
+    "skipped": {
+      "items": {
+        "$ref": "#/$defs/Skip"
+      },
+      "title": "Skipped",
+      "type": "array"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "token": {
+      "title": "Token",
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    },
+    "writes_enabled": {
+      "title": "Writes Enabled",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "token",
+    "kind",
+    "summary",
+    "affected_count",
+    "changes",
+    "changes_total",
+    "skipped",
+    "warnings",
+    "needs_count_confirmation",
+    "needs_file_delete_confirmation",
+    "backs_up_share_files",
+    "writes_enabled",
+    "expires_at"
+  ],
+  "title": "Plan",
+  "type": "object"
+}
+```
+
+</details>
+
+## plan_remove_cues
+
+Preview deleting cues from the given tracks (track_ids or query; required). Every filter given must match: cue_type hot, memory or any; pads (hot cue letters A to H); comments (exact, any case: for example the phrase cue names). Only after the user asks for it; show the cues listed, then apply_plan.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `track_ids` | list[string] or null |  | `null` |
+| `query` | TrackQuery or null |  | `null` |
+| `cue_type` | "hot" \\| "memory" \\| "any" |  | `"any"` |
+| `pads` | list[string] or null |  | `null` |
+| `comments` | list[string] or null |  | `null` |
+
+Returns `Plan`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "$defs": {
+    "SortSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "enum": [
+            "bpm",
+            "key",
+            "artist",
+            "title",
+            "added",
+            "rating",
+            "play_count",
+            "length"
+          ],
+          "title": "Key",
+          "type": "string"
+        },
+        "order": {
+          "default": "asc",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "title": "Order",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "SortSpec",
+      "type": "object"
+    },
+    "TrackQuery": {
+      "additionalProperties": false,
+      "description": "Search filters. Text matching ignores case and accents and matches substrings.",
+      "properties": {
+        "added_after": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive",
+          "title": "Added After"
+        },
+        "added_before": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive",
+          "title": "Added Before"
+        },
+        "album": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Album",
+          "type": "array"
+        },
+        "analysed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analysed"
+        },
+        "artist": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Artist",
+          "type": "array"
+        },
+        "bpm_include_half_double": {
+          "default": false,
+          "description": "Also match half and double the BPM range",
+          "title": "Bpm Include Half Double",
+          "type": "boolean"
+        },
+        "bpm_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm Max"
+        },
+        "bpm_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm Min"
+        },
+        "colours": {
+          "default": [],
+          "description": "Colour names, e.g. Red, Aqua",
+          "items": {
+            "type": "string"
+          },
+          "title": "Colours",
+          "type": "array"
+        },
+        "comment": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Comment",
+          "type": "array"
+        },
+        "compatible_with_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only keys that mix with this one (same, +/-1, relative)",
+          "title": "Compatible With Key"
+        },
+        "exclude_track_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude Track Ids",
+          "type": "array"
+        },
+        "formats": {
+          "default": [],
+          "items": {
+            "enum": [
+              "mp3",
+              "mp4",
+              "m4a",
+              "flac",
+              "wav",
+              "aiff",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+        },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
+        },
+        "genre": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Genre",
+          "type": "array"
+        },
+        "in_playlists": {
+          "default": [],
+          "description": "Playlist path \"Folder/Sub/Name\" or a unique playlist name",
+          "items": {
+            "type": "string"
+          },
+          "title": "In Playlists",
+          "type": "array"
+        },
+        "keys": {
+          "default": [],
+          "description": "Camelot (8A) or classic (Am, A minor, G#m, Abm) keys",
+          "items": {
+            "type": "string"
+          },
+          "title": "Keys",
+          "type": "array"
+        },
+        "label": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Label",
+          "type": "array"
+        },
+        "length_max_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Max S"
+        },
+        "length_min_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Min S"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "At most page_size (default 50)",
+          "title": "Limit"
+        },
+        "my_tags_all": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags All",
+          "type": "array"
+        },
+        "my_tags_any": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags Any",
+          "type": "array"
+        },
+        "my_tags_none": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags None",
+          "type": "array"
+        },
+        "not_in_any_playlist": {
+          "default": false,
+          "title": "Not In Any Playlist",
+          "type": "boolean"
+        },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
+        "offset": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "play_count_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "0 means never played",
+          "title": "Play Count Max"
+        },
+        "play_count_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
+        },
+        "rating_max": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating Max"
+        },
+        "rating_min": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating Min"
+        },
+        "sort": {
+          "default": [],
+          "description": "Default: artist, then title",
+          "items": {
+            "$ref": "#/$defs/SortSpec"
+          },
+          "title": "Sort",
+          "type": "array"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Every word must appear in title, artist, album or comment",
+          "title": "Text"
+        },
+        "title": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Title",
+          "type": "array"
+        },
+        "track_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Track Ids",
+          "type": "array"
+        }
+      },
+      "title": "TrackQuery",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "comments": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Comments"
+    },
+    "cue_type": {
+      "default": "any",
+      "enum": [
+        "hot",
+        "memory",
+        "any"
+      ],
+      "title": "Cue Type",
+      "type": "string"
+    },
+    "pads": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pads"
+    },
+    "query": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrackQuery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "track_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Track Ids"
+    }
+  },
+  "title": "plan_remove_cuesArguments",
   "type": "object"
 }
 ```

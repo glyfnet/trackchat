@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from trackchat.core.phrase_cues import PhraseMark, frames, plan_cues
+from trackchat.core.phrase_cues import (
+    NewCue,
+    PhraseMark,
+    assign_pads,
+    colour_for,
+    frames,
+    plan_cues,
+)
 from trackchat.library import anlz
 
 _MASK = bytes.fromhex("CBE1EEFAE5EEADEEE9D2E9EBE1E9F3E8E9F4E1")
@@ -114,3 +121,26 @@ def test_plan_cues_skips_near_existing_memory_cues_and_options() -> None:
 def test_frames_match_rekordbox() -> None:
     # Values from memory cues Rekordbox wrote (survey, "Cues").
     assert [frames(ms) for ms in (264206, 806, 122774)] == [39630, 120, 18416]
+
+
+def test_colour_scheme() -> None:
+    got = {c.comment: c.colour for c in plan_cues(MS, MARKS, 400)}
+    assert got == {
+        "Intro": "green",
+        "Intro end": "aqua",
+        "32 bars left": "orange",
+        "16 bars left": "red",
+        "Outro": "purple",
+    }
+    assert colour_for("64 bars left", [64, 32, 16]) == "yellow"
+    assert colour_for("Chorus", [32, 16]) is None
+
+
+def test_assign_pads_time_order_cover_and_conflicts() -> None:
+    pts = [NewCue(MS[b - 1], b, n) for b, n in [(1, "Intro"), (65, "Intro end"), (272, "x")]]
+    # Hot cue A sits on the intro: it covers it; B is free; C is taken by another cue.
+    got = assign_pads(MS, pts, [("a", 1, MS[0]), ("c", 3, MS[150])])
+    assert [(k, c.comment) for k, c in got.add] == [(2, "Intro end")]
+    assert [(k, c.comment, old) for k, c, old in got.conflicts] == [(3, "x", "c")]
+    many = [NewCue(MS[b], b + 1, str(b)) for b in range(0, 400, 40)]  # 10 points, 8 pads
+    assert len(assign_pads(MS, many, []).add) == 8

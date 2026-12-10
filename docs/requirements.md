@@ -118,6 +118,8 @@ validation) is enforced by the server.
 | FR-102 | S | Point tracks at better files in one plan, keeping each track's playlists, My Tags, cues, history and rating; the old files stay on disk. TrackChat never searches or downloads from a store. | RBE `edit` FolderPath |
 | FR-103 | S | Show a track's phrases from Rekordbox's phrase analysis (name, start time, length in bars) with its cues. | ANLZ `PSSI`, `PQTZ` |
 | FR-104 | S | Add memory cues from the phrase analysis in one plan: the intro, the end of the intro, the outro and a chosen number of bars before the end, by default only on tracks with at most one cue, never changing hot cues or adding a cue next to an existing memory cue. | `djmdCue`, `contentCue` |
+| FR-105 | S | Add the phrase points as hot cues too (pads in time order from A), colour every phrase cue by one scheme on memory and hot cues alike, and replace hot cues on taken pads only on tracks the user names after seeing them. | `djmdCue` `ColorTableIndex`, `Color` |
+| FR-106 | S | Remove cues from named tracks in one plan, filtered by type, hot cue pad and comment, after the user has seen every cue to be removed. | `djmdCue`, `contentCue` |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures

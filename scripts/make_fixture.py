@@ -92,6 +92,7 @@ class Candidate:
     dup_key: str
     deleted: bool = False
     has_memory_cue: bool = False  # a djmdCue row with Kind 0 (T38)
+    has_recent_cue: bool = False  # one of the three newest cue rows (T39)
 
 
 @dataclass
@@ -154,6 +155,7 @@ def choose_tracks(
     pick("in_playlist", (c for c in ordered if c.in_playlist), 5)
     pick("cues", (c for c in ordered if c.has_cues), 3)
     pick("memory_cue", (c for c in ordered if c.has_memory_cue), 3)
+    pick("recent_cue", (c for c in ordered if c.has_recent_cue), 3)
     pick("history", (c for c in ordered if c.has_history), 2)
     pick("bpm_zero", (c for c in ordered if c.bpm == 0), 1)
     pick("no_key", (c for c in ordered if c.key_id in ("", "0")), 1)
@@ -287,6 +289,7 @@ def load_candidates(conn: sqlite3.Connection) -> list[Candidate]:
 
     cues = ids("SELECT DISTINCT ContentID FROM djmdCue")
     memory = ids("SELECT DISTINCT ContentID FROM djmdCue WHERE Kind = 0")
+    recent = ids("SELECT ContentID FROM djmdCue ORDER BY created_at DESC LIMIT 3")
     hist = ids("SELECT DISTINCT ContentID FROM djmdSongHistory")
     in_pl = ids(
         "SELECT DISTINCT ContentID FROM djmdSongPlaylist "
@@ -317,6 +320,7 @@ def load_candidates(conn: sqlite3.Connection) -> list[Candidate]:
                 dup_key=dup,
                 deleted=bool(deleted),
                 has_memory_cue=tid in memory,
+                has_recent_cue=tid in recent,
             )
         )
     return out

@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime
 import json
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -300,86 +301,148 @@ def _json_time(t: datetime.datetime) -> str:
     return f"{utc:%Y-%m-%dT%H:%M:%S}.{utc.microsecond // 1000:03d}+00:00"
 
 
-def add_memory_cues(db: Rekordbox6Database, cues: dict[str, list[tuple[int, int, str]]]) -> int:
-    """Add memory cues and keep each track's `contentCue` JSON in step (survey, "Cues").
+#: The contentCue JSON's key order; NULL columns are left out (survey, "Cues").
+_JSON_KEYS = (
+    "ID",
+    "ContentID",
+    "ContentUUID",
+    "InMsec",
+    "InFrame",
+    "InMpegFrame",
+    "InMpegAbs",
+    "OutMsec",
+    "OutFrame",
+    "OutMpegFrame",
+    "OutMpegAbs",
+    "Kind",
+    "Color",
+    "ColorTableIndex",
+    "ActiveLoop",
+    "Comment",
+    "BeatLoopSize",
+    "CueMicrosec",
+    "UUID",
+    "created_at",
+    "updated_at",
+)
 
-    `cues` maps track ID -> (InMsec, InFrame, comment). New rows copy the
-    shape Rekordbox gives a memory cue: Kind 0, Color -1, OutMsec -1, the
-    MPEG and Out frames 0, and NULL ColorTableIndex, ActiveLoop,
-    BeatLoopSize and CueMicrosec, which the JSON entry leaves out. Entries
-    are appended: Rekordbox keeps the JSON in creation order. No commit.
-    Returns the number of tracks changed.
+
+@dataclass(frozen=True)
+class CueRow:
+    """A point cue to add. `kind` 0 is a memory cue, 1-3 and 5-9 hot cues A-H.
+    `colour` is the memory cue `Color` (0-7) or the hot cue `ColorTableIndex`."""
+
+    kind: int
+    in_ms: int
+    in_frame: int
+    comment: str
+    colour: int | None = None
+
+
+def _colour_columns(kind: int, colour: int | None) -> dict[str, int | None]:
+    """Color, ColorTableIndex and ActiveLoop for a cue's type and colour: Rekordbox's
+    own shapes for plain cues, the community-reported ones for coloured cues."""
+    if colour is None:
+        return {"Color": -1, "ColorTableIndex": None, "ActiveLoop": None}
+    if kind == 0:
+        return {"Color": colour, "ColorTableIndex": 0, "ActiveLoop": None}
+    return {"Color": -1, "ColorTableIndex": colour, "ActiveLoop": 0}
+
+
+def _json_entry(values: dict[str, Any]) -> dict[str, Any]:
+    return {k: values[k] for k in _JSON_KEYS if values.get(k) is not None}
+
+
+def _content_cue(db: Rekordbox6Database, tid: str, now: datetime.datetime) -> Any:
+    rows = list(db.query(tables.ContentCue).filter(tables.ContentCue.ContentID == tid))
+    if rows:
+        return rows[0]
+    cc = tables.ContentCue.create(
+        ID=str(uuid4()), ContentID=tid, UUID=str(uuid4()), Cues="[]", created_at=now
+    )
+    db.add(cc)
+    return cc
+
+
+def _save_json(cc: Any, entries: list[dict[str, Any]], now: datetime.datetime) -> None:
+    cc.Cues = json.dumps(entries, separators=(",", ":"), ensure_ascii=False)
+    cc.rb_cue_count = len(entries)
+    cc.updated_at = now
+
+
+def add_cues(db: Rekordbox6Database, cues: dict[str, list[CueRow]]) -> int:
+    """Add point cues and keep each track's `contentCue` JSON in step (survey, "Cues").
+
+    Rows copy the shape Rekordbox gives a cue it sets: OutMsec -1, the MPEG and
+    Out frames 0, NULL BeatLoopSize and CueMicrosec, and colour columns from
+    `_colour_columns`. JSON entries are appended: Rekordbox keeps the JSON in
+    creation order. No commit. Returns the number of tracks changed.
     """
     now = datetime.datetime.now(datetime.UTC)
     json_time = _json_time(now)
-    added = 0
+    changed = 0
     for tid, new in cues.items():
         content = db.get_content(ID=tid)
         if content is None:
             raise PluginError(ErrorCode.PLAN_STALE, f"track {tid} no longer exists")
         entries: list[dict[str, Any]] = []
-        for in_ms, in_frame, comment in new:
-            cue_id = str(db.generate_unused_id(tables.DjmdCue, is_28_bit=False))
-            uuid = str(uuid4())
-            db.add(
-                tables.DjmdCue.create(
-                    ID=cue_id,
-                    ContentID=tid,
-                    InMsec=in_ms,
-                    InFrame=in_frame,
-                    InMpegFrame=0,
-                    InMpegAbs=0,
-                    OutMsec=-1,
-                    OutFrame=0,
-                    OutMpegFrame=0,
-                    OutMpegAbs=0,
-                    Kind=0,
-                    Color=-1,
-                    Comment=comment,
-                    ContentUUID=content.UUID,
-                    UUID=uuid,
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
+        for cue in new:
+            values: dict[str, Any] = {
+                "ID": str(db.generate_unused_id(tables.DjmdCue, is_28_bit=False)),
+                "ContentID": tid,
+                "ContentUUID": content.UUID,
+                "InMsec": cue.in_ms,
+                "InFrame": cue.in_frame,
+                "InMpegFrame": 0,
+                "InMpegAbs": 0,
+                "OutMsec": -1,
+                "OutFrame": 0,
+                "OutMpegFrame": 0,
+                "OutMpegAbs": 0,
+                "Kind": cue.kind,
+                **_colour_columns(cue.kind, cue.colour),
+                "Comment": cue.comment,
+                "UUID": str(uuid4()),
+            }
+            db.add(tables.DjmdCue.create(**values, created_at=now, updated_at=now))
             db.session.flush()  # so the next generate_unused_id sees this ID
             entries.append(
-                {
-                    "ID": cue_id,
-                    "ContentID": tid,
-                    "ContentUUID": content.UUID,
-                    "InMsec": in_ms,
-                    "InFrame": in_frame,
-                    "InMpegFrame": 0,
-                    "InMpegAbs": 0,
-                    "OutMsec": -1,
-                    "OutFrame": 0,
-                    "OutMpegFrame": 0,
-                    "OutMpegAbs": 0,
-                    "Kind": 0,
-                    "Color": -1,
-                    "Comment": comment,
-                    "UUID": uuid,
-                    "created_at": json_time,
-                    "updated_at": json_time,
-                }
+                _json_entry({**values, "created_at": json_time, "updated_at": json_time})
             )
-        added += 1
-        rows = list(db.query(tables.ContentCue).filter(tables.ContentCue.ContentID == tid))
-        if rows:
-            cc = rows[0]
-            merged = json.loads(cc.Cues or "[]") + entries
-        else:
-            cc = tables.ContentCue.create(
-                ID=str(uuid4()), ContentID=tid, UUID=str(uuid4()), created_at=now
-            )
-            db.add(cc)
-            merged = entries
-        cc.Cues = json.dumps(merged, separators=(",", ":"), ensure_ascii=False)
-        cc.rb_cue_count = len(merged)
-        cc.updated_at = now
+        cc = _content_cue(db, tid, now)
+        _save_json(cc, json.loads(cc.Cues or "[]") + entries, now)
         content.updated_at = now  # Rekordbox stamps the track too
-    return added
+        changed += 1
+    return changed
+
+
+def set_cue_colours(db: Rekordbox6Database, colours: dict[str, dict[str, int]]) -> int:
+    """Colour existing point cues: track ID -> {cue ID: colour}, the colour as in
+    `CueRow`. Row and JSON entry change together. No commit. Returns tracks changed."""
+    now = datetime.datetime.now(datetime.UTC)
+    json_time = _json_time(now)
+    for tid, by_cue in colours.items():
+        found = 0
+        for row in db.query(tables.DjmdCue).filter(
+            tables.DjmdCue.ContentID == tid, tables.DjmdCue.ID.in_(list(by_cue))
+        ):
+            for col, value in _colour_columns(int(row.Kind), by_cue[str(row.ID)]).items():
+                setattr(row, col, value)
+            row.updated_at = now
+            found += 1
+        if found != len(by_cue):
+            raise PluginError(ErrorCode.PLAN_STALE, f"cues on track {tid} changed since planning")
+        cc = _content_cue(db, tid, now)
+        entries = []
+        for e in json.loads(cc.Cues or "[]"):
+            colour = by_cue.get(str(e.get("ID")))
+            if colour is not None:
+                e = _json_entry(
+                    {**e, **_colour_columns(int(e["Kind"]), colour), "updated_at": json_time}
+                )
+            entries.append(e)
+        _save_json(cc, entries, now)
+    return len(colours)
 
 
 def merge_into(
