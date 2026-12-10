@@ -422,6 +422,33 @@ tempo ×100. Comments matched the library for 97% of tracks.
   playlist `Gigs/Friday` for the library's `Gigs/Friday`); 60 of the
   stick's 63 playlists matched a library playlist by path.
 
+### Cues (T35, checked 2026-12-10 on a copy of the maintainer's library)
+
+- Every cue is stored twice: a `djmdCue` row (`ID`, `ContentID`, `InMsec`,
+  `OutMsec` -1 for a point, `Kind`, `Color`, `ColorTableIndex`, `Comment`,
+  ...) and an entry in the track's single `contentCue` row, whose `Cues`
+  column is compact JSON (a list of objects with the same fields) and
+  whose `rb_cue_count` is the number of cues. On all 5,418 `contentCue`
+  rows the JSON's cue IDs equal the track's `djmdCue` IDs and the count
+  matches; `json.dumps(json.loads(x), separators=(",", ":"))` reproduces
+  every row byte for byte.
+- A track with no cues has no `contentCue` row (4 live tracks). No cue row
+  is soft-deleted (`rb_local_deleted` is 0 on all 6,382), and `usn` and
+  `rb_local_usn` are NULL: Rekordbox deletes cue rows outright.
+- `Kind`: 0 memory cue (none in this library), 1 to 3 and 5 to 9 hot cues
+  A to H (no 4). Live tracks: 3,095 cues on 2,717 tracks, every track with
+  hot cue A. 7 tracks had a second hot cue at exactly the same `InMsec`
+  (B or D on A, same colour). `djmdCue` rows of the 2,799 tombstoned tracks
+  remain live, so reads join to live content.
+- Community tools read local cues from `djmdCue`; the analysis files' cue
+  tags (`PCOB`, `PCO2`) are not updated by database edits and are rewritten
+  by Rekordbox on USB export ([djcues](https://github.com/mcroydon/djcues),
+  [mixmap](https://github.com/patrick-b6n/mixmap/pull/66)). Not verified in
+  Rekordbox's own UI after an edit: open a cleaned track and check its cues.
+- Applying the cue cleanup to a copy of the library removed the 7 cues,
+  left both stores in step and passed `PRAGMA integrity_check`. A merge on
+  the copy kept history, My Tags, rating and play counts and passed it too.
+
 ### Apple Music (T34, checked 2026-12-10 on the maintainer's Mac)
 
 - **Reading:** no `Library.xml` is shared by default, and Apple's

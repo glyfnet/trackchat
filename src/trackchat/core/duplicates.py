@@ -40,7 +40,7 @@ def path_key(path: str) -> str | None:
 @dataclass(frozen=True)
 class Group:
     key: str
-    reason: Literal["same_name", "same_file"]
+    reason: Literal["same_name", "same_file", "same_audio"]
     tracks: tuple[IndexedTrack, ...]
 
 
@@ -67,6 +67,30 @@ def duplicate_groups(tracks: Iterable[IndexedTrack], strict: bool = False) -> li
         if len(ts) > 1 and frozenset(t.id for t in ts) not in file_sets:
             out.append(Group(key, "same_name", tuple(sorted(ts, key=lambda t: t.id))))
     return sorted(out, key=lambda g: (-len(g.tracks), g.reason, g.key))
+
+
+def audio_groups(
+    tracks: Iterable[IndexedTrack], sizes: dict[str, int], known: list[Group]
+) -> list[Group]:
+    """Groups of 2+ tracks with the same length and file size whose tags differ (FR-96).
+
+    Two different recordings almost never share both the length in seconds and
+    the exact byte count, so this finds copies retagged by hand or by a store.
+    A set already inside a reported group (same file or same name) is left out.
+    """
+    by_audio: dict[tuple[int, int], list[IndexedTrack]] = defaultdict(list)
+    for t in tracks:
+        size = sizes.get(t.id, 0)
+        if size > 0 and t.length_s > 0:
+            by_audio[(t.length_s, size)].append(t)
+    covered = [frozenset(x.id for x in g.tracks) for g in known]
+    out = []
+    for (length, size), ts in by_audio.items():
+        ids = frozenset(t.id for t in ts)
+        if len(ts) > 1 and not any(ids <= c for c in covered):
+            key = f"{length} s, {size} bytes"
+            out.append(Group(key, "same_audio", tuple(sorted(ts, key=lambda t: t.id))))
+    return sorted(out, key=lambda g: (-len(g.tracks), g.key))
 
 
 def untagged_reasons(t: IndexedTrack) -> list[UntaggedReason]:

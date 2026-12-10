@@ -1,17 +1,18 @@
 ---
 name: health-check
-description: Check the user's Rekordbox library for problems (missing audio files, duplicate tracks, tracks with missing tags or no analysis) and offer fixes, each previewed before anything is written. Use when the user asks for a library check-up, health check, clean-up overview, or "what's wrong with my library".
+description: Check the user's Rekordbox library for problems (missing audio files, duplicate tracks, duplicate cue points, tracks with missing tags or no analysis) and offer fixes, each previewed before anything is written, including merging duplicate tracks and removing duplicate cues. Use when the user asks for a library check-up, health check, clean-up overview, "find duplicate tracks", "clean up duplicate cues" or "what's wrong with my library".
 argument-hint: "[optional: a playlist or genre to limit the check]"
 ---
 
-# Library health check (FR-65)
+# Library health check (FR-65, FR-95 to FR-97)
 
-Run the three checks, summarise them, then fix what the user chooses, one
+Run the four checks, summarise them, then fix what the user chooses, one
 plan at a time.
 
 Tools: `get_library_status`, `check_library`, `get_library_stats`,
 `get_track`, `plan_track_edit`, `apply_plan`, `plan_relink`,
-`plan_remove_tracks`, `plan_restore`, `check_quality`, `plan_playlist_change`.
+`plan_remove_tracks`, `plan_restore`, `check_quality`, `plan_playlist_change`,
+`plan_merge_duplicates`, `plan_remove_duplicate_cues`.
 
 If these tools aren't available in this chat, don't ask for folder or file
 access to Rekordbox: follow the `setup` skill instead.
@@ -19,7 +20,7 @@ access to Rekordbox: follow the `setup` skill instead.
 ## Steps
 
 1. **Check the library** with `get_library_status` (as in the edit skill).
-2. **Run the checks.** Call `check_library` with no `checks` (all three),
+2. **Run the checks.** Call `check_library` with no `checks` (all four),
    and a `scope` if the user named a playlist, genre or other limit.
    `get_library_stats` adds useful context (size, never played).
 3. **Summarise** in a few lines, using `totals`:
@@ -27,8 +28,11 @@ access to Rekordbox: follow the `setup` skill instead.
      many share a folder, say so: that usually means a moved drive or
      folder, which one relink fixes.
    - Duplicates: how many groups, split into `same_file` (the same file
-     imported twice) and `same_name` (same artist and title, maybe
-     different files or formats).
+     imported twice), `same_name` (same artist and title, maybe different
+     files or formats) and `same_audio` (same length and file size under
+     different tags: almost always one recording tagged twice).
+   - Duplicate cues: `duplicate_cue_count` cues on `totals.duplicate_cues`
+     tracks, such as hot cue B sitting exactly on hot cue A.
    - Untagged: use `untagged_by_reason`. Keep `not_analysed` (fixed by
      analysing in Rekordbox) apart from missing artist, genre, BPM or key.
    Then ask which area to look at first.
@@ -49,12 +53,21 @@ access to Rekordbox: follow the `setup` skill instead.
      the skipped tracks and why. Only offer `allow_missing` or
      `allow_mismatch` if the user understands the warning that comes back.
      Relinking to a changed file needs FFmpeg (`FFMPEG_MISSING` otherwise).
-   - Duplicates: `plan_remove_tracks` for the copies the user doesn't
-     want. Removing loses the copy's cues, history, playlist entries and
-     My Tags, so suggest keeping the copy that has them. Never set
-     `delete_files` unless the user asks to delete the audio files; then
-     they must confirm that separately, and `apply_plan` needs
-     `confirm_delete_files: true`. Deleted audio files can't be restored.
+   - Duplicates: `plan_merge_duplicates` with the copy the user keeps and
+     the copies to remove, one group per plan. The kept copy takes the
+     others' places in playlists, their My Tags, play history and play
+     counts, and the highest rating; the copies' cues and analysis are not
+     carried over, so suggest keeping the copy with cues (warnings say if
+     it has none). Their files stay on disk. Only if the user wants the
+     audio files deleted too, use `plan_remove_tracks` with
+     `delete_files` instead: they must confirm that separately, and
+     `apply_plan` needs `confirm_delete_files: true`. Deleted audio files
+     can't be restored.
+   - Duplicate cues: `plan_remove_duplicate_cues` (the whole library, or
+     `track_ids` for the tracks the user picks). Show which cues go and
+     which stay; mention removed cues whose comment differs. Only two cues
+     of the same type count: a memory cue on a hot cue is often set on
+     purpose, so pass `include_memory_at_hot_cues` only if the user asks.
 
 ## Audio quality (FR-84)
 

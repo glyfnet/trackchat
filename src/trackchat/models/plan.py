@@ -8,7 +8,16 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 PlanKind = Literal[
-    "track_edit", "my_tags", "playlist", "relink", "remove", "import", "convert", "restore"
+    "track_edit",
+    "my_tags",
+    "playlist",
+    "relink",
+    "remove",
+    "import",
+    "convert",
+    "restore",
+    "cues",
+    "merge",
 ]
 
 

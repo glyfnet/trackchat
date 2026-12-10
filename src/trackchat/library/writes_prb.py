@@ -9,6 +9,7 @@ pyrekordbox function that commits internally.
 from __future__ import annotations
 
 import datetime
+import json
 from collections import defaultdict
 from typing import Any
 from uuid import uuid4
@@ -258,3 +259,78 @@ def apply_my_tags(
             db.delete(row)
             changed.add(tid)
     return len(changed)
+
+
+def remove_cues(db: Rekordbox6Database, cue_ids: dict[str, list[str]]) -> int:
+    """Delete cues and keep each track's `contentCue` JSON in step (survey, "Cues").
+
+    `cue_ids` maps track ID -> cue IDs to delete. Rekordbox deletes cue rows
+    outright and writes `contentCue.Cues` as compact JSON of the remaining
+    cues with `rb_cue_count`; a track left with no cues loses its row. No commit.
+    """
+    now = datetime.datetime.now()
+    changed = 0
+    for tid, ids in cue_ids.items():
+        gone = set(ids)
+        rows = db.query(tables.DjmdCue).filter(
+            tables.DjmdCue.ContentID == tid, tables.DjmdCue.ID.in_(list(gone))
+        )
+        found = 0
+        for row in rows:
+            db.delete(row)
+            found += 1
+        if found != len(gone):
+            raise PluginError(ErrorCode.PLAN_STALE, f"cues on track {tid} changed since planning")
+        for cc in db.query(tables.ContentCue).filter(tables.ContentCue.ContentID == tid):
+            entries = [e for e in json.loads(cc.Cues or "[]") if str(e.get("ID")) not in gone]
+            if entries:
+                cc.Cues = json.dumps(entries, separators=(",", ":"), ensure_ascii=False)
+                cc.rb_cue_count = len(entries)
+                cc.updated_at = now
+            else:
+                db.delete(cc)
+        changed += 1
+    return changed
+
+
+def merge_into(
+    db: Rekordbox6Database,
+    keep: str,
+    copies: list[str],
+    playlists: list[str],
+    tag_ids: list[str],
+    rating: int | None,
+    play_count: int | None,
+) -> None:
+    """The library side of merging duplicates (spec §9.16), before the copies are removed.
+
+    Puts `keep` where each copy is in `playlists`, gives it `tag_ids`, moves the
+    copies' play history to it, and sets its rating and play count. No commit.
+    """
+    for old in copies:
+        replace_track(db, playlists, old, keep)
+    now = datetime.datetime.now()
+    for tag in tag_ids:
+        db.add(
+            tables.DjmdSongMyTag.create(
+                ID=str(uuid4()),
+                MyTagID=tag,
+                ContentID=keep,
+                TrackNo=None,
+                UUID=str(uuid4()),
+                created_at=now,
+                updated_at=now,
+            )
+        )
+    for row in db.query(tables.DjmdSongHistory).filter(
+        tables.DjmdSongHistory.ContentID.in_(copies)
+    ):
+        row.ContentID = keep
+        row.updated_at = now
+    content = db.get_content(ID=keep)
+    if content is None:
+        raise PluginError(ErrorCode.PLAN_STALE, f"track {keep} no longer exists")
+    if rating is not None:
+        content.Rating = rating
+    if play_count is not None:
+        content.DJPlayCount = play_count

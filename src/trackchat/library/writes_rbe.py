@@ -121,6 +121,13 @@ def apply_remove(
     return Outcome(applied=len(result.removed), skipped=_skips(result))
 
 
+def remove_now(db: Rekordbox6Database, track_ids: list[str]) -> Outcome:
+    """Remove tracks, planned afresh: used after a merge has already changed the
+    tracks' playlists and history in the same apply. Files stay on disk."""
+    result = remove(db, RemoveRequest(track_ids=track_ids, delete_source=False)).result
+    return Outcome(applied=len(result.removed), skipped=_skips(result))
+
+
 def _import_request(paths: list[str], recurse: bool, playlist: str | None) -> ImportRequest:
     return ImportRequest(paths=paths, recurse=recurse, playlist=playlist)
 
