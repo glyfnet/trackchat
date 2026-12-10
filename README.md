@@ -106,6 +106,7 @@ Ask in your own words; Claude picks the right tools and skill.
 | prep-set | "a 90 minute warm-up from 118 to 124 BPM, saved in Gigs" |
 | clean-tags | "tidy the tags in my Techno playlist" |
 | gig-ready | "is my Friday set ready to export?", "will it play on old CDJs?" |
+| new-music | "import ~/Downloads/Album.zip into Apple Music and Rekordbox", "what's in Apple Music that isn't in Rekordbox?" |
 | usb | "get my Friday set and all my unplayed techno onto my USB for CDJ-3000s", "will it fit on a 64 GB stick?", "what's out of date on my stick?" |
 | tracklist | "which of these tracks do I own?" (paste a tracklist) |
 | health-check | "what's wrong with my library?", "which MP3s should I upgrade?" |
@@ -124,6 +125,9 @@ The full list of tools is in
   change; restoring brings the whole library back to that point.
 - **Rekordbox must be closed** to apply a change. You can still search and
   plan while it is open.
+- **New files go into new folders.** Unzipping a download never
+  overwrites anything, and adding to Apple Music only adds. Both need
+  writes on, and Claude asks first.
 - **Your USB sticks are only read.** TrackChat builds and checks the
   playlists for a stick and can compare a plugged-in stick with your
   library; Rekordbox writes the stick when you sync it.

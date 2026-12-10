@@ -21,6 +21,7 @@ from trackchat.models.export import PlaylistExport
 from trackchat.models.gig import GigReadiness
 from trackchat.models.health import LibraryCheck, LibraryStats
 from trackchat.models.history import HistoryList, HistoryTracks
+from trackchat.models.imports import MusicAddResult, MusicComparison, ZipContents, ZipExtracted
 from trackchat.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from trackchat.models.quality import QualityCheck
@@ -39,6 +40,7 @@ from trackchat.tools import (
     gig,
     health,
     history,
+    imports,
     my_tags,
     playlist_change,
     playlists,
@@ -68,6 +70,11 @@ WRITES = ToolAnnotations(
 #: enable_writes / disable_writes (D-28): they change only config.toml, never the library.
 CONFIG = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
+
+#: extract_zip / add_to_apple_music (D-31): they add files, never touch the Rekordbox library.
+FILES = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
 )
 
 INSTRUCTIONS = (
@@ -488,13 +495,65 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
     async def plan_import(
-        paths: list[str], recurse: bool = False, playlist: str | None = None
+        paths: list[str],
+        recurse: bool = False,
+        playlist: str | None = None,
+        my_tags: list[str] | None = None,
+        create_missing_in: str | None = None,
     ) -> Plan:
         """Preview adding audio files or folders to the collection, optionally into a
         regular playlist. Folders need recurse=true after the user agrees to import
-        everything inside. Files already in the collection are skipped. Show the plan,
-        then apply_plan."""
-        return await rt.run(collection.plan_import, rt, paths, recurse, playlist)
+        everything inside. Files already in the collection are skipped. my_tags: My
+        Tags for each new track, such as the importer's stage name (by "Section/Tag" or
+        a unique name); an unknown tag needs create_missing_in with a section name, such
+        as "Imported by". Show the plan, then apply_plan."""
+        return await rt.run(
+            collection.plan_import, rt, paths, recurse, playlist, my_tags, create_missing_in
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def inspect_zip(path: str) -> ZipContents:
+        """List what's in a downloaded zip of tracks before extracting it: audio files
+        (extracted), other files such as artwork (left in the zip) and unsafe paths
+        (refused), and the new folder extract_zip would create under the import folder.
+        Reads only. path is the zip's full path, such as ~/Downloads/Album.zip."""
+        return await rt.run(imports.inspect_zip, rt, path)
+
+    @server.tool(annotations=FILES)
+    @tool_boundary
+    async def extract_zip(path: str) -> ZipExtracted:
+        """Extract the audio files of a zip into a new folder under the import folder
+        (config import_folder, default ~/Music/TrackChat Imports). Never overwrites
+        anything. Needs writes on. Call inspect_zip first and get the user's go-ahead.
+        Then add_to_apple_music, or plan_import the files directly."""
+        return await rt.run(imports.extract_zip, rt, path)
+
+    @server.tool(annotations=FILES)
+    @tool_boundary
+    async def add_to_apple_music(paths: list[str]) -> MusicAddResult:
+        """Add audio files to the Apple Music library (macOS; up to 200). Files already
+        in Music and formats Music can't play (FLAC) are skipped. import_paths gives
+        where Music keeps each file (it may copy files into its own folder): import
+        those into Rekordbox with plan_import, so both apps share one file. Needs writes
+        on and the user's go-ahead. The first use may show a macOS prompt to let Claude
+        control Music; a cold start of Music can take a minute or two."""
+        return await rt.run(imports.add_to_apple_music, rt, paths)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def compare_apple_music(
+        added_since: str | None = None,
+        contains: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> MusicComparison:
+        """Apple Music songs (macOS) that aren't in the Rekordbox collection, newest
+        first, with import_paths ready for plan_import. Matched by file, then by
+        artist, title and length (other_copy: Rekordbox has another copy). Videos and
+        tracks with no local file are counted but not listed. added_since: an ISO date
+        (YYYY-MM-DD); contains: text in artist, title or album. Opens the Music app."""
+        return await rt.run(imports.compare_apple_music, rt, added_since, contains, offset, limit)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary

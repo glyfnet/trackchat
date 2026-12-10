@@ -422,6 +422,28 @@ tempo ×100. Comments matched the library for 97% of tracks.
   playlist `Gigs/Friday` for the library's `Gigs/Friday`); 60 of the
   stick's 63 playlists matched a library playlist by path.
 
+### Apple Music (T34, checked 2026-12-10 on the maintainer's Mac)
+
+- **Reading:** no `Library.xml` is shared by default, and Apple's
+  iTunesLibrary framework needs a code-signed app with a Music usage key
+  ([Apple](https://developer.apple.com/documentation/ituneslibrary)), which
+  a uv-installed Python isn't. JXA through `osascript` works: one call
+  returned all 2,709 file tracks with ID, name, artist, album, duration,
+  kind, location and date added in 1.2 s. The first call after Music
+  launched took about 100 s, and the first call at all needed the user to
+  allow Automation control of Music.
+- **Contents:** 2,486 MPEG, 98 purchased AAC, 55 WAV, 16 AAC, 8 AIFF and 33
+  MPEG-4 video tracks; one track had no file.
+- **Shared with Rekordbox:** of 2,669 Music audio tracks with a file,
+  2,627 are the same file as a Rekordbox track (path compared NFC and
+  case-folded) and 42 match only by artist and title (another copy).
+- **Adding:** `Music.add(Path(p), {to: libraryPlaylists[0]})` returns the
+  new track. With Music's "Copy files to Music Media folder" on, the
+  returned location is Music's copy (here on another volume), not the file
+  given, so Rekordbox should import that location. A test track added this
+  way was deleted again by persistent ID.
+- Music can't play FLAC (it imports MP3, AAC, ALAC, WAV and AIFF).
+
 ## Implications for this project
 
 1. **One database layer.** Every read and write goes through one

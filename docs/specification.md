@@ -68,6 +68,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-28 | **The user turns writes on from chat by confirming in a dialog outside it** (maintainer's decision 2026-12-09, T31; replaces §5's "no MCP tool can change it"). `enable_writes` takes no input. It opens a native dialog on the user's computer with fixed text: macOS `osascript` `display dialog`, with Cancel as the default button and giving up after 45 s; Windows `WScript.Shell.Popup` (Yes/No, No default, on top, 45 s). Only **Turn on writes** / Yes sets `writes_enabled = true`. Cancel, a timeout or no dialog (other platforms) leave it off, and the result tells Claude not to ask again unless the user does. `disable_writes` needs no confirmation. `trackchat writes on\|off` does the same from a terminal. | Editing `config.toml` by hand was the main setup hurdle for desktop chat users. The rule existed so that text Claude reads (track comments, pasted tracklists, web pages) can't turn writes on. A dialog the server opens itself keeps that: Claude can neither answer it nor put words in it. MCP elicitation forms were rejected: the SDK warns that the client, which may be an agent, decides how to answer them, so they don't prove a person agreed. A plain tool would rely on the desktop app's per-tool approval, which users can set to always allow. Previews, `apply_plan`'s checks and backups are unchanged. |
 | D-29 | **TrackChat never writes to a USB stick; Rekordbox does** (maintainer's decision 2026-12-09, T32, option A of three). `check_usb_ready` checks a folder of playlists for a stick (§9.11) and the `usb` skill builds that folder with ordinary playlist plans, then tells the user to sync the stick from Rekordbox. The plugin now carries ten skills. | A stick needs two reverse-engineered databases (`export.pdb` and the encrypted OneLibrary `exportLibrary.db`) plus per-track analysis files, and the CDJ-3000X reads only OneLibrary. No open-source writer has a player test of a new OneLibrary, a bad stick shows up at the gig, and Rekordbox 7.3 already keeps both libraries in step (survey, "USB sticks and Rekordbox sync"). Rejected: writing the stick. Reading the stick was first rejected, then chosen in D-30. |
 | D-30 | **Read the stick's `export.pdb` to compare it with the library** (maintainer's decision 2026-12-10, T33, option B). `device/pdb.py` is TrackChat's own read-only DeviceSQL reader, decoding only tracks, their lookup tables, playlists and entries (§6.5); `compare_usb` reports what a Rekordbox sync would change (§9.12). OneLibrary is not read: it is encrypted with a key whose derivation is disputed, and Rekordbox keeps both libraries in step. Nothing on a stick is opened for writing, and its SQLite files are never opened at all. | There was no maintained Python reader to pin: `rekordbox-pdb` isn't on PyPI, and pyrekordbox 0.4.4 has none. The format is well documented by the community and the reader is small, pure and checked against the maintainer's stick (survey). It adds no dependency. |
+| D-31 | **Downloads go zip → Apple Music → Rekordbox, as separate steps, tagged with the importer's stage name** (maintainer's decision 2026-12-10, T34). `inspect_zip` (read) then `extract_zip` put a downloaded zip's audio in a new folder; `add_to_apple_music` adds files to Music and returns where Music keeps them; `compare_apple_music` lists Music songs Rekordbox lacks; `plan_import` gains `my_tags` and `create_missing_in`, so one plan imports and tags. The stage name is a My Tag in an **Imported by** section (the maintainer chose My Tag over Comment). `extract_zip` and `add_to_apple_music` are not plans: they never touch the Rekordbox library, so they skip `apply_plan`'s backup and Rekordbox-closed check, but they need writes on like every change, and the skill asks first. Apple Music is reached with JXA through `osascript`; TrackChat downloads nothing (NFR-01). The plugin now carries eleven skills. | Users buy music as zips and keep Apple Music as their main library; Rekordbox shares its files (survey, "Apple Music": 2,627 of 2,669 Music audio tracks are the same files). Importing Music's copy keeps one file per song. Apple's iTunesLibrary framework needs a signed app, so JXA is the only dependency-free way to read Music. Single steps let the user stop after any of them. |
 
 ## 3. Architecture
 
@@ -227,6 +228,7 @@ change log); tests use it. Every key is optional:
 | `bpm_tolerance_pct` | `6` | FR-15, FR-34. BPM window for "compatible". |
 | `plan_ttl_minutes` | `15` | FR-51. |
 | `debug_log` | `false` | NFR-11. Writes a log file to `user_log_dir`. Only this log may contain paths or titles. |
+| `import_folder` | `~/Music/TrackChat Imports` | FR-90. Where `extract_zip` creates a folder per zip. |
 
 `get_library_status` reports the config path and whether writes are on,
 so Claude can tell the user how to enable them.
@@ -471,8 +473,9 @@ first and last 5,000 characters of a longer error. Codes, from
 `PLAN_STALE` (the library changed since planning), `CONFIRMATION_REQUIRED`,
 `NOT_FOUND`, `AMBIGUOUS_PLAYLIST`, `INVALID_INPUT`, `UNSUPPORTED_SCHEMA`,
 `LIBRARY_NOT_FOUND`, `LOCKED` (another writer holds the plugin or RBE
-lock), `FFMPEG_MISSING`, `WRITE_FAILED` (includes the backup ID to restore
-from). Any other exception is caught at the tool boundary, logged with its
+lock), `FFMPEG_MISSING`, `APPLE_MUSIC_UNAVAILABLE` (not macOS, Automation
+permission refused, Music not answering), `WRITE_FAILED` (includes the
+backup ID to restore from). Any other exception is caught at the tool boundary, logged with its
 traceback to stderr, and re-raised as `ToolError("INTERNAL: …")`. The model
 never sees a bare "Error executing tool".
 
@@ -537,7 +540,7 @@ IDs at plan time and lists those IDs in the plan.
 | `plan_playlist_change` | FR-30–33, 35 | A `PlaylistAction` (discriminated union, §8.3) | PRB playlist functions |
 | `plan_relink` | FR-25 | `{track_ids\|query, match, replace, allow_missing=false, allow_mismatch=false}`. Skips are explained in warnings; relinking to a file whose size differs needs FFmpeg's `ffprobe` (`FFMPEG_MISSING`) | RBE `edit FolderPath` |
 | `plan_remove_tracks` | FR-43 | `{track_ids, delete_files=false}`. Each change shows the track's playlist and My Tag counts; `delete_files` sets `needs_file_delete_confirmation` and warns that backups don't hold audio | RBE `remove` |
-| `plan_import` | FR-44 | `{paths, recurse=false, playlist?}`. A folder needs `recurse=true`; the playlist is resolved like any other, then passed to RBE by name, so a name shared by two regular playlists is refused. Tags are read with mutagen (no FFmpeg) | RBE `import_tracks` |
+| `plan_import` | FR-44, FR-93 | `{paths, recurse=false, playlist?, my_tags?: [name], create_missing_in?: section}`. `my_tags` resolve like `plan_my_tags`'s and are added to each track the import creates, in the same apply: RBE commits the import, then the tag rows are added and committed (if tagging fails, the import stays; the backup undoes both). A folder needs `recurse=true`; the playlist is resolved like any other, then passed to RBE by name, so a name shared by two regular playlists is refused. Tags are read with mutagen (no FFmpeg) | RBE `import_tracks` |
 | `plan_convert` | FR-45 | `{track_ids\|query, format_out: aiff\|wav\|flac\|mp3, delete_originals: none\|lossless\|all}`. Only lossless sources convert (others skip as `unsupported_source_format`). `delete_originals` other than `none` sets `needs_file_delete_confirmation`. **Exception to the one-transaction rule:** RBE commits each file separately, so a failure leaves earlier files converted; the plan warns, and `WRITE_FAILED` says how many were done | RBE `convert` (needs FFmpeg; refuses to plan if FFmpeg is missing) |
 | `plan_restore` | FR-54 | `{backup_id}` | `safety/backup.py` |
 
@@ -611,6 +614,19 @@ and refuses folders and repeated sources; the sources are not changed.
 | `list_changes` | FR-56 | `{offset, limit}` → `[{change_id, at, kind, summary, affected_count, backup_id}]` |
 | `enable_writes` | FR-03 | – → `{writes_enabled, outcome: enabled\|unchanged\|declined\|timed_out\|unavailable, config_path, message}`. Opens a native confirmation dialog on the user's computer (D-28); no input, so nothing Claude writes appears in it |
 | `disable_writes` | FR-03 | – → the same shape, `outcome: disabled\|unchanged`. No dialog |
+
+### 8.5 Zips and Apple Music (D-31)
+
+| Tool | Kind | FR | Input → Output |
+| --- | --- | --- | --- |
+| `inspect_zip` | R | FR-90 | `{path}` → `{zip_path, audio_count, audio_bytes, other_count, unsafe_count, target_folder, entries: [{name, size, kind: audio\|other\|unsafe_path}] (≤200)}` |
+| `extract_zip` | adds files | FR-90 | `{path}` → `{folder, files, not_extracted}`. Needs writes on |
+| `add_to_apple_music` | adds to Music | FR-91 | `{paths (≤200)}` → `{added, already_in_music, not_added, files: [{path, status: added\|already_in_music\|unsupported_format\|missing_file\|failed, music_path, error}], import_paths}`. Needs writes on; macOS |
+| `compare_apple_music` | R | FR-92 | `{added_since?, contains?, offset, limit}` → `{music_tracks, totals: {same_file, other_copy, not_in_rekordbox, video, no_file}, total, tracks: [{music_id, artist, title, album, length_s, kind, path, added}], import_paths}`, newest first; macOS |
+
+Both tools that add files are annotated `read_only_hint=False,
+destructive_hint=False`; `apply_plan` stays the only destructive tool and
+the only one that writes the Rekordbox library.
 
 ## 9. Core algorithms (`core/`, pure)
 
@@ -783,6 +799,35 @@ artist, album, genre, comment as folded text; BPM beyond 0.05; key as a
 parsed key when both parse, else as text; rating). Without a folder, only
 library playlists whose path matches a stick playlist are compared.
 
+### 9.13 Zips (`imports/zips.py`, FR-90, T34)
+
+Members are listed without `__MACOSX/`, `._*` and `.DS_Store`. A member is
+`unsafe_path` if its path is absolute, has a drive letter or a `..` part;
+it is never extracted. Audio is `.mp3 .m4a .aac .mp4 .wav .aif .aiff
+.flac`; anything else is `other` and stays in the zip. Refused outright:
+more than 2,000 files, more than 20 GB unpacked, or a member over 50 MB
+that expands more than 200×. The target is `<import_folder>/<zip name>`,
+or `<zip name> 2`, `3`, ... if that exists. Files are streamed to
+`<name>.part` (opened exclusive-create) and renamed, so nothing existing is
+overwritten and no half-written file keeps an audio name.
+
+### 9.14 Apple Music (`imports/apple_music.py`, `core/apple_match.py`, FR-91, FR-92, T34)
+
+`osascript -l JavaScript` reads every file track of the Music library in
+one call: persistent ID, name, artist, album, duration, kind, location and
+date added (1.2 s for 2,709 tracks once Music is open; a cold start took
+about 100 s while Music loaded its library). `add` runs
+`Music.add(Path(p), {to: library})` per file, with the paths passed as
+arguments, never in the script text, and returns each new track's
+location. Files already in Music (by folded path) are not sent, and FLAC is
+refused before calling Music, which can't play it. AppleScript error -1743
+means the user hasn't let Claude control Music (Automation).
+
+Matching a Music track to Rekordbox: a video is `video`, a track without a
+file is `no_file`, then the same file path (NFC, case-folded) is
+`same_file`, then the same normalised artist and non-empty title within
+2 s is `other_copy`, otherwise `not_in_rekordbox`.
+
 ## 10. Safety model (`safety/`)
 
 ### 10.1 Plan store
@@ -879,6 +924,7 @@ skill being followed (requirements §1.7).
 | `health-check` (FR-65) | `/trackchat:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
 | `gig-ready` (FR-66, FR-80) | `/trackchat:gig-ready <playlist>` | Call `check_gig_ready` (asking about older players only if it matters), give the verdict, list blocking problems then grouped warnings, and offer fixes: relink, convert, remove a repeated entry; analysis and cues are fixed in Rekordbox. |
 | `usb` (FR-88, FR-89, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; `compare_usb` with a plugged-in stick; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
+| `new-music` (FR-94, FR-90–93) | `/trackchat:new-music <zip or "from Apple Music">` | Find the stage name (the one tag in My Tag section "Imported by", or ask); from a zip: `inspect_zip`, `extract_zip`, optionally `add_to_apple_music`; or `compare_apple_music`; then `plan_import` with `my_tags` and apply after confirmation. Imports Music's copy of each file. |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
@@ -1052,6 +1098,7 @@ Every task ends with `make check` passing.
 | T30 | *Done 2026-12-09.* `fuzzy_text` (ranked, typo-tolerant search, refused by plans) and `list_values` (with `exact_spelling`); the find and clean-tags skills use them | FR-86, FR-87 |
 | T31 | *Done 2026-12-09.* `enable_writes` (native confirmation dialog), `disable_writes`, `trackchat writes on\|off`; status, doctor, `WRITES_DISABLED` and the edit, playlist and setup skills offer it | FR-03, D-28 |
 | T32 | *Done 2026-12-09.* USB readiness: `check_usb_ready` and the `usb` skill; research on stick formats in the survey | FR-88, D-29 |
+| T34 | *Done 2026-12-10.* `inspect_zip`, `extract_zip`, `add_to_apple_music`, `compare_apple_music`, `plan_import` `my_tags`, `import_folder`, the `new-music` skill | FR-90–94, D-31 |
 | T33 | *Done 2026-12-10.* `compare_usb` with TrackChat's own `export.pdb` reader; `make fixture-usb` copies a stick's database files; the `usb` skill compares before syncing | FR-89, D-30 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
@@ -1103,6 +1150,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-87 | §9.10, `list_values`, T30 |
 | FR-88 | D-29, §9.11, `check_usb_ready`, `usb` skill, T32 |
 | FR-89 | D-30, §6.5, §9.12, `compare_usb`, `usb` skill, T33 |
+| FR-90–94 | D-31, §8.5, §9.13, §9.14, `plan_import`, `new-music` skill, T34 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |

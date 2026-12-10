@@ -9,21 +9,25 @@ that token after the user agrees (spec §10).
 
 | Tool | Kind |
 | --- | --- |
+| [`add_to_apple_music`](#add_to_apple_music) | writes |
 | [`apply_plan`](#apply_plan) | writes |
 | [`check_gig_ready`](#check_gig_ready) | read-only |
 | [`check_library`](#check_library) | read-only |
 | [`check_quality`](#check_quality) | read-only |
 | [`check_usb_ready`](#check_usb_ready) | read-only |
+| [`compare_apple_music`](#compare_apple_music) | read-only |
 | [`compare_usb`](#compare_usb) | read-only |
 | [`disable_writes`](#disable_writes) | writes |
 | [`enable_writes`](#enable_writes) | writes |
 | [`export_playlist`](#export_playlist) | read-only |
+| [`extract_zip`](#extract_zip) | writes |
 | [`find_compatible_tracks`](#find_compatible_tracks) | read-only |
 | [`get_history_tracks`](#get_history_tracks) | read-only |
 | [`get_library_stats`](#get_library_stats) | read-only |
 | [`get_library_status`](#get_library_status) | read-only |
 | [`get_playlist_tracks`](#get_playlist_tracks) | read-only |
 | [`get_track`](#get_track) | read-only |
+| [`inspect_zip`](#inspect_zip) | read-only |
 | [`list_backups`](#list_backups) | read-only |
 | [`list_changes`](#list_changes) | read-only |
 | [`list_history`](#list_history) | read-only |
@@ -41,6 +45,131 @@ that token after the user agrees (spec §10).
 | [`plan_restore`](#plan_restore) | read-only |
 | [`plan_track_edit`](#plan_track_edit) | read-only |
 | [`search_tracks`](#search_tracks) | read-only |
+
+## add_to_apple_music
+
+Add audio files to the Apple Music library (macOS; up to 200). Files already in Music and formats Music can't play (FLAC) are skipped. import_paths gives where Music keeps each file (it may copy files into its own folder): import those into Rekordbox with plan_import, so both apps share one file. Needs writes on and the user's go-ahead. The first use may show a macOS prompt to let Claude control Music; a cold start of Music can take a minute or two.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `paths` | list[string] | yes | |
+
+Returns `MusicAddResult`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "paths": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Paths",
+      "type": "array"
+    }
+  },
+  "required": [
+    "paths"
+  ],
+  "title": "add_to_apple_musicArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "MusicAdd": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        },
+        "music_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Music Path"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "music_path",
+        "error"
+      ],
+      "title": "MusicAdd",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "added": {
+      "title": "Added",
+      "type": "integer"
+    },
+    "already_in_music": {
+      "title": "Already In Music",
+      "type": "integer"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/MusicAdd"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "import_paths": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Import Paths",
+      "type": "array"
+    },
+    "not_added": {
+      "title": "Not Added",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "added",
+    "already_in_music",
+    "not_added",
+    "files",
+    "import_paths"
+  ],
+  "title": "MusicAddResult",
+  "type": "object"
+}
+```
+
+</details>
 
 ## apply_plan
 
@@ -2498,6 +2627,191 @@ Output:
 
 </details>
 
+## compare_apple_music
+
+Apple Music songs (macOS) that aren't in the Rekordbox collection, newest first, with import_paths ready for plan_import. Matched by file, then by artist, title and length (other_copy: Rekordbox has another copy). Videos and tracks with no local file are counted but not listed. added_since: an ISO date (YYYY-MM-DD); contains: text in artist, title or album. Opens the Music app.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `added_since` | string or null |  | `null` |
+| `contains` | string or null |  | `null` |
+| `offset` | integer |  | `0` |
+| `limit` | integer or null |  | `null` |
+
+Returns `MusicComparison`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "added_since": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Added Since"
+    },
+    "contains": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Contains"
+    },
+    "limit": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Limit"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    }
+  },
+  "title": "compare_apple_musicArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "MusicTrackInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Added"
+        },
+        "album": {
+          "title": "Album",
+          "type": "string"
+        },
+        "artist": {
+          "title": "Artist",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "length_s": {
+          "title": "Length S",
+          "type": "integer"
+        },
+        "music_id": {
+          "title": "Music Id",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "music_id",
+        "artist",
+        "title",
+        "album",
+        "length_s",
+        "kind",
+        "path",
+        "added"
+      ],
+      "title": "MusicTrackInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "import_paths": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Import Paths",
+      "type": "array"
+    },
+    "limit": {
+      "title": "Limit",
+      "type": "integer"
+    },
+    "music_tracks": {
+      "title": "Music Tracks",
+      "type": "integer"
+    },
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "total": {
+      "title": "Total",
+      "type": "integer"
+    },
+    "totals": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Totals",
+      "type": "object"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/MusicTrackInfo"
+      },
+      "title": "Tracks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "music_tracks",
+    "totals",
+    "total",
+    "offset",
+    "limit",
+    "tracks",
+    "import_paths"
+  ],
+  "title": "MusicComparison",
+  "type": "object"
+}
+```
+
+</details>
+
 ## compare_usb
 
 Compare a plugged-in Pioneer USB stick with the library: what a Rekordbox sync would change. stick: the volume name or path (default: the only stick plugged in). playlist: the library folder or playlist meant for the stick; without it, library playlists are matched to stick playlists by path. Per playlist: same, different (to_add, to_remove, order_differs) or missing_on_stick; only_on_stick lists stick playlists with no library match. Per track: not_on_stick, file_missing (in the stick's database, file gone) or stale (tags differ: fields shows library and stick values). Reads the stick's export.pdb (what a CDJ-3000 reads) and never writes to the stick; has_onelibrary says whether it also has OneLibrary, which the CDJ-3000X needs.
@@ -3033,6 +3347,70 @@ Output:
     "content"
   ],
   "title": "PlaylistExport",
+  "type": "object"
+}
+```
+
+</details>
+
+## extract_zip
+
+Extract the audio files of a zip into a new folder under the import folder (config import_folder, default ~/Music/TrackChat Imports). Never overwrites anything. Needs writes on. Call inspect_zip first and get the user's go-ahead. Then add_to_apple_music, or plan_import the files directly.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `path` | string | yes | |
+
+Returns `ZipExtracted`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "path": {
+      "title": "Path",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "extract_zipArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "files": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "folder": {
+      "title": "Folder",
+      "type": "string"
+    },
+    "not_extracted": {
+      "title": "Not Extracted",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "folder",
+    "files",
+    "not_extracted"
+  ],
+  "title": "ZipExtracted",
   "type": "object"
 }
 ```
@@ -5317,6 +5695,116 @@ Output:
     "history_count"
   ],
   "title": "TrackDetail",
+  "type": "object"
+}
+```
+
+</details>
+
+## inspect_zip
+
+List what's in a downloaded zip of tracks before extracting it: audio files (extracted), other files such as artwork (left in the zip) and unsafe paths (refused), and the new folder extract_zip would create under the import folder. Reads only. path is the zip's full path, such as ~/Downloads/Album.zip.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `path` | string | yes | |
+
+Returns `ZipContents`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "path": {
+      "title": "Path",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "inspect_zipArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "ZipEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "size",
+        "kind"
+      ],
+      "title": "ZipEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "audio_bytes": {
+      "title": "Audio Bytes",
+      "type": "integer"
+    },
+    "audio_count": {
+      "title": "Audio Count",
+      "type": "integer"
+    },
+    "entries": {
+      "items": {
+        "$ref": "#/$defs/ZipEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+    },
+    "other_count": {
+      "title": "Other Count",
+      "type": "integer"
+    },
+    "target_folder": {
+      "title": "Target Folder",
+      "type": "string"
+    },
+    "unsafe_count": {
+      "title": "Unsafe Count",
+      "type": "integer"
+    },
+    "zip_path": {
+      "title": "Zip Path",
+      "type": "string"
+    }
+  },
+  "required": [
+    "zip_path",
+    "audio_count",
+    "audio_bytes",
+    "other_count",
+    "unsafe_count",
+    "target_folder",
+    "entries"
+  ],
+  "title": "ZipContents",
   "type": "object"
 }
 ```
@@ -7760,13 +8248,15 @@ Output:
 
 ## plan_import
 
-Preview adding audio files or folders to the collection, optionally into a regular playlist. Folders need recurse=true after the user agrees to import everything inside. Files already in the collection are skipped. Show the plan, then apply_plan.
+Preview adding audio files or folders to the collection, optionally into a regular playlist. Folders need recurse=true after the user agrees to import everything inside. Files already in the collection are skipped. my_tags: My Tags for each new track, such as the importer's stage name (by "Section/Tag" or a unique name); an unknown tag needs create_missing_in with a section name, such as "Imported by". Show the plan, then apply_plan.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `paths` | list[string] | yes | |
 | `recurse` | boolean |  | `false` |
 | `playlist` | string or null |  | `null` |
+| `my_tags` | list[string] or null |  | `null` |
+| `create_missing_in` | string or null |  | `null` |
 
 Returns `Plan`.
 
@@ -7777,6 +8267,33 @@ Input:
 ```json
 {
   "properties": {
+    "create_missing_in": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Create Missing In"
+    },
+    "my_tags": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "My Tags"
+    },
     "paths": {
       "items": {
         "type": "string"

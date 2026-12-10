@@ -32,6 +32,8 @@ class Config(BaseModel):
     bpm_tolerance_pct: float = Field(default=6.0, ge=0, le=50)
     plan_ttl_minutes: int = Field(default=15, ge=1, le=1440)
     debug_log: bool = False
+    #: Where extract_zip puts downloaded tracks; default ~/Music/TrackChat Imports.
+    import_folder: str | None = None
 
 
 @dataclass(frozen=True)

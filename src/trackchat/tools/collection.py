@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from trackchat.core.playlists import resolve_playlist
 from trackchat.errors import ErrorCode, PluginError
-from trackchat.library import writes_rbe
-from trackchat.library.reads import share_files
+from trackchat.library import writes_prb, writes_rbe
+from trackchat.library.reads import my_tag_rows, share_files
 from trackchat.library.writes_rbe import EditSpec
 from trackchat.models.plan import Change, Plan
 from trackchat.models.query import TrackQuery
 from trackchat.runtime import Runtime
+from trackchat.safety.plans import Outcome
 from trackchat.tools.edit import label
+from trackchat.tools.my_tags import resolve_adds
 from trackchat.tools.safety import register_plan
 from trackchat.tools.search import resolve_track_ids
 
@@ -124,9 +127,15 @@ def plan_remove_tracks(rt: Runtime, track_ids: list[str], delete_files: bool = F
 
 
 def plan_import(
-    rt: Runtime, paths: list[str], recurse: bool = False, playlist: str | None = None
+    rt: Runtime,
+    paths: list[str],
+    recurse: bool = False,
+    playlist: str | None = None,
+    my_tags: list[str] | None = None,
+    create_missing_in: str | None = None,
 ) -> Plan:
-    """Add audio files or folders to the collection, optionally to a playlist (FR-44)."""
+    """Add audio files or folders to the collection, optionally to a playlist (FR-44),
+    tagging each new track with `my_tags` (FR-93)."""
     if not paths:
         raise PluginError(ErrorCode.INVALID_INPUT, "give at least one file or folder path")
     missing = [p for p in paths if not Path(p).expanduser().exists()]
@@ -155,17 +164,55 @@ def plan_import(
     warnings = ["Rekordbox analyses new tracks (BPM, key, waveform) the next time it opens."]
     if any(s.reason == "already_exists" for s in skipped):
         warnings.append("Some files are already in the collection and are skipped.")
+    tag_names = list(dict.fromkeys(t.strip() for t in my_tags or [] if t.strip()))
+    tags = None
+    if tag_names:
+        rows = my_tag_rows(lib.db())
+        tags = resolve_adds(
+            tag_names,
+            [r for r in rows if not r.is_section],
+            {r.id: r for r in rows if r.is_section},
+            create_missing_in,
+        )
+        warnings += tags.warnings
+        shown = ", ".join(n for _, n in tags.refs)
+        changes = [
+            c.model_copy(update={"after": f"imported, My Tags: {shown}"})
+            if c.field == "collection"
+            else c
+            for c in changes
+        ]
+        warnings.append(
+            f"New tracks get the My Tag(s) {shown}; tracks already in the collection don't."
+        )
+
+    def run(db: Any) -> Outcome:
+        outcome, created = writes_rbe.apply_import(db, full, recurse, name, ops)
+        if tags is not None and created:
+            refs = [r for r, _ in tags.refs]
+            writes_prb.apply_my_tags(
+                db,
+                dict.fromkeys(created, refs),
+                {},
+                tags.new_section,
+                tags.new_tags,
+                tags.section_id,
+            )
+            db.commit()
+        return outcome
+
     return register_plan(
         rt,
         lib,
         state,
         kind="import",
         summary=f"Import {sum(op.action == 'create' for op in ops)} new track(s)"
-        + (f" into {playlist!r}" if playlist else ""),
+        + (f" into {playlist!r}" if playlist else "")
+        + (f", tagged {', '.join(n for _, n in tags.refs)}" if tags else ""),
         changes=changes,
         affected_count=len(ops),
         engine="rbe",
-        run=lambda db: writes_rbe.apply_import(db, full, recurse, name, ops),
+        run=run,
         skipped=skipped,
         warnings=warnings,
     )

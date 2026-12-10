@@ -139,9 +139,11 @@ def apply_import(
     recurse: bool,
     playlist: str | None,
     ops: list[ImportOp],
-) -> Outcome:
+) -> tuple[Outcome, list[str]]:
+    """Import, committed by RBE (D-09). Also returns the IDs of the rows created."""
     result = import_tracks(db, _import_request(paths, recurse, playlist), ops=ops).result
-    return Outcome(applied=len(result.added), skipped=_skips(result))
+    created = [op.id for op in result.added if op.action == "create" and op.id]
+    return Outcome(applied=len(result.added), skipped=_skips(result)), created
 
 
 def _convert_request(ids: list[str], format_out: str, delete_originals: str) -> ConvertRequest:
