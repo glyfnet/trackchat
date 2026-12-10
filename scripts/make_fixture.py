@@ -6,6 +6,8 @@ copy is opened (FR-71). Writes, all git-ignored (FR-72):
 - tests/fixtures/master.db             unencrypted sample of N tracks
 - tests/fixtures/masterPlaylists6.xml  only the playlists that were kept
 - tests/fixtures/manifest.json         seed, versions, schema hash, counts (FR-73)
+- tests/fixtures/share/PIONEER/USBANLZ/ the sampled tracks' analysis files
+                                       (.DAT, .EXT), copied read-only (T38)
 
 Usage: uv run python scripts/make_fixture.py [--source DIR] [--seed 1] [-n 50]
 
@@ -89,6 +91,7 @@ class Candidate:
     my_tagged: bool
     dup_key: str
     deleted: bool = False
+    has_memory_cue: bool = False  # a djmdCue row with Kind 0 (T38)
 
 
 @dataclass
@@ -150,6 +153,7 @@ def choose_tracks(
     pick("my_tagged", (c for c in ordered if c.my_tagged), max(3, sum(c.my_tagged for c in cands)))
     pick("in_playlist", (c for c in ordered if c.in_playlist), 5)
     pick("cues", (c for c in ordered if c.has_cues), 3)
+    pick("memory_cue", (c for c in ordered if c.has_memory_cue), 3)
     pick("history", (c for c in ordered if c.has_history), 2)
     pick("bpm_zero", (c for c in ordered if c.bpm == 0), 1)
     pick("no_key", (c for c in ordered if c.key_id in ("", "0")), 1)
@@ -282,6 +286,7 @@ def load_candidates(conn: sqlite3.Connection) -> list[Candidate]:
         return {str(r[0]) for r in conn.execute(sql)}
 
     cues = ids("SELECT DISTINCT ContentID FROM djmdCue")
+    memory = ids("SELECT DISTINCT ContentID FROM djmdCue WHERE Kind = 0")
     hist = ids("SELECT DISTINCT ContentID FROM djmdSongHistory")
     in_pl = ids(
         "SELECT DISTINCT ContentID FROM djmdSongPlaylist "
@@ -311,6 +316,7 @@ def load_candidates(conn: sqlite3.Connection) -> list[Candidate]:
                 my_tagged=tid in tagged,
                 dup_key=dup,
                 deleted=bool(deleted),
+                has_memory_cue=tid in memory,
             )
         )
     return out
@@ -392,11 +398,57 @@ def build_sample(plain: Path, target: Path, track_ids: list[str]) -> set[str]:
         "ContentID IN (SELECT ID FROM pick) AND PlaylistID IN (SELECT ID FROM keep_pl)",
     )
     copy("djmdHistory", "ID IN (SELECT ID FROM keep_hist)")
+    # A sampled playlist keeps only some of its entries; number them 1..n in
+    # their order, as Rekordbox keeps every playlist (spec §6.4 rule 1).
+    conn.execute(
+        """UPDATE main.djmdSongPlaylist AS s SET TrackNo = r.n
+           FROM (SELECT ID, ROW_NUMBER() OVER (
+                     PARTITION BY PlaylistID ORDER BY TrackNo, ID) AS n
+                 FROM main.djmdSongPlaylist) AS r
+           WHERE s.ID = r.ID"""
+    )
     conn.commit()
     conn.execute("DETACH DATABASE src")
     conn.execute("VACUUM")
     conn.close()
     return keep_pl
+
+
+ANLZ_SUFFIXES = (".DAT", ".EXT")  # beat grid, cues; phrases. Not .2EX (3-band waveforms)
+
+
+def copy_analysis(plain: Path, source: Path, staged_share: Path, track_ids: list[str]) -> int:
+    """Copy the sampled tracks' analysis files from the library's share folder.
+
+    Only files inside `source/share` with an ANLZ suffix are read, by
+    copying; nothing in the library is opened. Returns the number copied.
+    """
+    share = (source / "share").resolve()
+    if not share.is_dir():
+        return 0
+    conn = sqlite3.connect(f"file:{plain}?mode=ro", uri=True)
+    try:
+        marks = ",".join("?" * len(track_ids))
+        rows = conn.execute(
+            f"SELECT AnalysisDataPath FROM djmdContent WHERE ID IN ({marks})", track_ids
+        ).fetchall()
+    finally:
+        conn.close()
+    copied = 0
+    for (analysis,) in rows:
+        if not analysis:
+            continue
+        rel = Path(str(analysis).strip("\\/"))
+        folder = (share / rel.parent).resolve()
+        if not folder.is_relative_to(share) or folder == share or not folder.is_dir():
+            continue
+        for f in sorted(folder.iterdir()):
+            if f.is_file() and f.suffix.upper() in ANLZ_SUFFIXES:
+                dst = staged_share / folder.relative_to(share) / f.name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dst)
+                copied += 1
+    return copied
 
 
 def row_counts(conn: sqlite3.Connection) -> dict[str, int]:
@@ -564,6 +616,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             xml = filter_playlist_xml(xml_src.read_text(encoding="utf-8"), keep_pl)
             (staged / "masterPlaylists6.xml").write_text(xml, encoding="utf-8")
 
+        n_anlz = copy_analysis(plain, source, staged / "share", choice.ids)
+        log(f"copied {n_anlz} analysis files")
+
         conn = sqlite3.connect(staged / "master.db")
         try:
             counts = row_counts(conn)
@@ -583,6 +638,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "schema_hash": shash,
             "row_counts": counts,
             "track_ids": sorted(choice.ids),
+            "analysis_files": n_anlz,
             "roles": {k: sorted(v) for k, v in sorted(choice.roles.items())},
             "smart_playlists": {
                 pid: {"properties": smart_props.get(pid, []), "matches_in_fixture": None}
@@ -594,6 +650,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         for name in ("master.db", "masterPlaylists6.xml", "manifest.json"):
             if (staged / name).exists():
                 shutil.move(staged / name, out / name)
+        if (out / "share").exists():
+            shutil.rmtree(out / "share")
+        if (staged / "share").exists():
+            shutil.move(staged / "share", out / "share")
 
     smart_counts = self_check(out / "master.db", counts)
     for pid, entry in manifest["smart_playlists"].items():  # type: ignore[union-attr]

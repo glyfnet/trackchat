@@ -116,6 +116,8 @@ validation) is enforced by the server.
 | FR-100 | S | List the library's artists and remixers, by plays, track count, highly rated tracks or newest release, with titles already owned, to choose whose new releases to look for in a store. | DjmdContent |
 | FR-101 | S | Sort downloaded audio files into better copies of tracks in the library (same artist, title and length, better quality), other versions, new music by known artists, new music, and files no better than what is there. Reads tags, falling back to the file name. | mutagen |
 | FR-102 | S | Point tracks at better files in one plan, keeping each track's playlists, My Tags, cues, history and rating; the old files stay on disk. TrackChat never searches or downloads from a store. | RBE `edit` FolderPath |
+| FR-103 | S | Show a track's phrases from Rekordbox's phrase analysis (name, start time, length in bars) with its cues. | ANLZ `PSSI`, `PQTZ` |
+| FR-104 | S | Add memory cues from the phrase analysis in one plan: the intro, the end of the intro, the outro and a chosen number of bars before the end, by default only on tracks with at most one cue, never changing hot cues or adding a cue next to an existing memory cue. | `djmdCue`, `contentCue` |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures

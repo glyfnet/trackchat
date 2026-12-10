@@ -44,6 +44,8 @@ def library_dir(tmp_path: Path) -> Iterator[Path]:
     for name in ("master.db", "masterPlaylists6.xml"):
         if (FIXTURE_DIR / name).exists():
             shutil.copy2(FIXTURE_DIR / name, tmp_path / name)
+    if (FIXTURE_DIR / "share").is_dir():  # analysis files (T38)
+        shutil.copytree(FIXTURE_DIR / "share", tmp_path / "share")
     yield tmp_path
 
 

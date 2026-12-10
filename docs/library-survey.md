@@ -454,9 +454,45 @@ tempo ×100. Comments matched the library for 97% of tracks.
   by Rekordbox on USB export ([djcues](https://github.com/mcroydon/djcues),
   [mixmap](https://github.com/patrick-b6n/mixmap/pull/66)). Not verified in
   Rekordbox's own UI after an edit: open a cleaned track and check its cues.
+- **Memory cues** (T38, 2026-12-10: the maintainer set three in Rekordbox
+  7; read from a fixture copy): `Kind` 0, `Color` -1, `OutMsec` -1,
+  `InMpegFrame`, `InMpegAbs`, `OutFrame`, `OutMpegFrame`, `OutMpegAbs` 0,
+  `ColorTableIndex`, `ActiveLoop`, `BeatLoopSize`, `CueMicrosec` NULL,
+  `Comment` the text typed (may be empty), `rb_data_status` 0. `InFrame` is
+  `InMsec × 150 ÷ 1000` rounded down (264206 → 39630). The JSON entry has
+  the keys `ID, ContentID, ContentUUID, InMsec, InFrame, InMpegFrame,
+  InMpegAbs, OutMsec, OutFrame, OutMpegFrame, OutMpegAbs, Kind, Color,
+  Comment, UUID, created_at, updated_at` (NULL columns left out), with
+  timestamps as `2026-12-10T05:14:05.326+00:00` where rows have
+  `2026-12-10 05:14:05.326 +00:00`. Rekordbox stamped a new
+  `rb_local_usn` on the `contentCue` row and on the track's `djmdContent`
+  row.
+- **JSON order:** on all 57 fixture tracks with more than one cue, the
+  `contentCue` JSON is in creation order (`created_at`), not by time or
+  kind; new cues are appended.
 - Applying the cue cleanup to a copy of the library removed the 7 cues,
   left both stores in step and passed `PRAGMA integrity_check`. A merge on
   the copy kept history, My Tags, rating and play counts and passed it too.
+
+### Analysis files (T38, checked 2026-12-10 on the fixture's 265 tracks)
+
+- Each analysed track has `ANLZ0000.DAT` (`AnalysisDataPath`, relative to
+  `share/`) and `.EXT` beside it. The `.EXT` files hold `PPTH`, `PWV3`,
+  `PCOB`, `PCO2`, `PQT2`, `PWV5`, `PWV4` and `PSSI`; `.DAT` holds the
+  `PQTZ` beat grid. pyrekordbox 0.4.4's `AnlzFile.parse_file` raises
+  `ConstError` on these `.EXT` files (a tag's constant differs), so
+  TrackChat walks the tags itself (spec §6.6).
+- Phrases (`PSSI`) were present on 263 of 264 analysed tracks, unmasked in
+  the library (masking is for exports). Moods: 244 high, 16 mid, 3 low.
+  Every track's first phrase is Intro (299 Intro phrases: some tracks have
+  two); 258 have an Outro, starting at 75–98% of the beats (median 95%).
+  4 to 41 phrases a track (median 19). `PSSI`'s end beat is within −20 to
+  +12 beats of the grid's length (median −4). The first beat is at 0 to
+  495 ms (median 49).
+- Planning phrase cues on a fixture copy added 1,007 memory cues to 208
+  tracks (50 skipped with more than one cue); after applying, both cue
+  stores agreed and `PRAGMA integrity_check` passed. Not yet checked in
+  Rekordbox's own UI.
 
 ### Apple Music (T34, checked 2026-12-10 on the maintainer's Mac)
 

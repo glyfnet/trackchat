@@ -110,10 +110,17 @@ def test_playlist_tracks_in_order(rt: Runtime, conn: sqlite3.Connection) -> None
 
 
 def test_smart_playlist_tracks(rt: Runtime, manifest: dict[str, Any]) -> None:
-    pid, info = next(
-        (k, v) for k, v in manifest["smart_playlists"].items() if v["properties"] == ["bpm"]
-    )
-    page = get_playlist_tracks(rt, pid)
+    # Any smart playlist pyrekordbox could count during the self-check (spec §12.1).
+    live = rt.library(rt.load_config()).index().playlists
+    counted = [
+        (k, v)
+        for k, v in manifest["smart_playlists"].items()
+        if v["matches_in_fixture"] and k in live
+    ]
+    if not counted:
+        pytest.skip("fixture has no smart playlist with matches")
+    pid, info = min(counted, key=lambda kv: (kv[1]["properties"] != ["bpm"], kv[0]))
+    page = get_playlist_tracks(rt, pid, limit=500)
     assert page.total == info["matches_in_fixture"]
     dead = set(manifest["roles"]["soft_deleted"])
     assert not dead & {t.id for t in page.tracks}

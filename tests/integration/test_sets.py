@@ -65,9 +65,14 @@ def test_compatible_matches_rules(rt: Runtime, idx: LibraryIndex) -> None:
     seed = idx.by_id[sid]
     assert seed.key and seed.bpm
     page = find_compatible_tracks(rt, sid, extra=TrackQuery(limit=200))
-    assert page.total == len(page.tracks) >= 1
+    assert page.total >= len(page.tracks) >= 1
     assert page.seed.id == sid and sid not in {t.id for t in page.tracks}
     assert set(page.keys) == {k.camelot for k in compatible(seed.key)}
+    tracks = list(page.tracks)  # pages are capped (NFR-04): collect them all
+    while len(tracks) < page.total:
+        more = find_compatible_tracks(rt, sid, extra=TrackQuery(limit=200, offset=len(tracks)))
+        assert more.tracks
+        tracks += more.tracks
     expected = {
         t.id
         for t in idx.tracks
@@ -75,13 +80,13 @@ def test_compatible_matches_rules(rt: Runtime, idx: LibraryIndex) -> None:
         and t.key in compatible(seed.key)
         and bpm_compatible(seed.bpm, t.bpm, 6, False)
     }
-    assert {t.id for t in page.tracks} == expected
-    for t in page.tracks:
+    assert {t.id for t in tracks} == expected
+    for t in tracks:
         assert parse_key(t.key) in compatible(seed.key)
         assert abs(t.bpm_change_pct) <= 6.05
         assert t.key_relation in {"same", "+1", "-1", "relative"}
     # Closest first: every "same" key before any other relation.
-    rels = [t.key_relation == "same" for t in page.tracks]
+    rels = [t.key_relation == "same" for t in tracks]
     assert rels == sorted(rels, reverse=True)
 
 
