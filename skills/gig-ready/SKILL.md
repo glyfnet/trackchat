@@ -7,7 +7,8 @@ argument-hint: <playlist>
 # Gig-ready check (FR-66, FR-80)
 
 Check one playlist and say plainly whether it is ready to play out. This
-skill only reads the library.
+skill only reads the library. To get a whole USB stick ready (several
+playlists, whether it fits), use the `usb` skill instead.
 
 Tools: `get_library_status`, `list_playlists`, `check_gig_ready`, `get_track`, `plan_relink`, `plan_convert`, `plan_playlist_change`
 
