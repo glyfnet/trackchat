@@ -4,14 +4,14 @@ description: Find tracks in the user's Rekordbox library from a plain-language r
 argument-hint: <what to find>
 ---
 
-# Find tracks (FR-60, FR-11)
+# Find tracks (FR-60, FR-11, FR-86, FR-87)
 
 Turn the user's request into one `search_tracks` call, show what was
 searched for, and show the results. This skill only reads the library.
 
-Tools: `get_library_status`, `search_tracks`, `get_track`, `list_playlists`,
-`get_playlist_tracks`, `list_my_tags`, `find_compatible_tracks` and
-`order_tracks`.
+Tools: `get_library_status`, `search_tracks`, `list_values`, `get_track`,
+`list_playlists`, `get_playlist_tracks`, `list_my_tags`,
+`find_compatible_tracks` and `order_tracks`.
 
 ## Steps
 
@@ -20,6 +20,13 @@ Tools: `get_library_status`, `search_tracks`, `get_track`, `list_playlists`,
    `hints` say and stop.
 2. Build a `TrackQuery` from the request using the mapping below. Put
    only the filters the user asked for; leave everything else unset.
+   **Use the library's own spelling.** Before filtering on a genre,
+   label, My Tag or comment word you haven't seen in this library, call
+   `list_values` with that `field` and a short `contains` (for "minimal",
+   `{"field": "genre", "contains": "minimal"}`). Use the values it
+   returns; if it only gives `suggestions`, pick the one that clearly
+   fits or ask. One `list_values` call per field is enough for the whole
+   conversation.
 3. Call `search_tracks` with `{"query": {...}}`.
 4. Tell the user how the request was read, using `query_echo` in words:
    "Searched for: Deep House, 122+ BPM, never played, added since
@@ -32,7 +39,11 @@ Tools: `get_library_status`, `search_tracks`, `get_track`, `list_playlists`,
    available) to make a playlist from the results.
 
 If no tracks match, say which filter is most likely too tight and offer
-a looser search. For one specific track, use `get_track` for full detail.
+a looser search. If the text part found nothing, try again once with the
+same words in `fuzzy_text` instead of `text`: it forgives typos and
+partial names and returns the best matches first, with `scores`. Say that
+these are close matches, and mention any result whose score is below 0.7
+as a guess. For one specific track, use `get_track` for full detail.
 To show what is in a playlist, use `get_playlist_tracks`; to check My Tag
 names, use `list_my_tags`.
 
@@ -40,8 +51,9 @@ names, use `list_my_tags`.
 
 | The user says | Query |
 | --- | --- |
-| "deep house", "techno" (a style) | `genre: ["deep house"]` (substring, any case) |
+| "deep house", "techno" (a style) | `genre: ["deep house"]` (substring, any case). Check the library's spelling with `list_values` first |
 | words that could be a title or an artist | `text: "..."` (every word must appear in title, artist, album or comment) |
+| a name that may be misspelled or half remembered ("that Kerri Chandlr track", "something like Rain Danse") | `fuzzy_text: "..."` (ranked, typo-tolerant; results come best first unless you set `sort`) |
 | "by Artist X" | `artist: ["x"]` |
 | "on label Y" | `label: ["y"]` |
 | "around 124" | `bpm_min: 122, bpm_max: 126` (±2) |

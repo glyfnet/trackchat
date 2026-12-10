@@ -9,7 +9,7 @@ argument-hint: "[optional scope: a playlist, genre, or 'everything']"
 Find messy patterns, then fix each pattern with its own `plan_track_edit`,
 shown first and applied only after a yes.
 
-Tools: `get_library_status`, `search_tracks`, `get_library_stats`,
+Tools: `get_library_status`, `search_tracks`, `list_values`, `get_library_stats`,
 `check_library`, `get_track`, `plan_track_edit`, `apply_plan`,
 `list_changes`, `plan_restore`.
 
@@ -32,9 +32,12 @@ Tools: `get_library_status`, `search_tracks`, `get_library_stats`,
    - **ALL CAPS** titles or artists: spot them in the results.
    - **Missing genre**: `check_library` with `checks: ["untagged"]` and the
      same `scope`, then the tracks whose `missing` includes `no_genre`.
-     `get_library_stats` shows which genre names exist, so the user can
-     reuse one instead of creating a near-duplicate ("Deep House" vs
-     "Deep house").
+     `list_values` with `field: "genre"` shows every genre name with its
+     count, so the user can reuse one instead of creating a near-duplicate.
+   - **Near-duplicate names**: `list_values` with `exact_spelling: true`
+     for `genre`, `label` or `artist` lists spellings that differ only in
+     case or accents ("Deep House" and "Deep house") side by side. Offer
+     to set them all to the most common spelling.
 4. **Report** what you found: each pattern, how many tracks, two or three
    examples. Ask which to fix and how.
 5. **Fix one pattern per plan:**

@@ -62,6 +62,8 @@ class TrackPage(BaseModel):
     #: The filters that were set, as the server understood them (keys in Camelot,
     #: the limit actually applied). Show this to the user (FR-11).
     query_echo: dict[str, Any]
+    #: With `fuzzy_text`: each track's match score (0-1], in the same order as `tracks`.
+    scores: list[float] = []
 
 
 class CompatibleTrack(TrackSummary):

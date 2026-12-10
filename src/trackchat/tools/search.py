@@ -68,7 +68,8 @@ def resolve(lib: Library, idx: LibraryIndex, q: TrackQuery) -> core_filter.Resol
             played = played_since(lib.db(), sessions, q.played_since)
         if q.not_played_since is not None:
             not_played = played_since(lib.db(), sessions, q.not_played_since)
-    return core_filter.Resolved(members, played, not_played)
+    scores = idx.text_index().search(q.fuzzy_text) if q.fuzzy_text is not None else None
+    return core_filter.Resolved(members, played, not_played, scores)
 
 
 def _echo(q: TrackQuery, limit: int) -> dict[str, Any]:
@@ -91,12 +92,16 @@ def search_tracks(rt: Runtime, q: TrackQuery) -> TrackPage:
     limit = min(q.limit or page_size, page_size)
     echo = _echo(q, limit)  # validates keys before any work
     _check_tags(idx, q)
-    matched = core_filter.search(idx.tracks, q, resolve(lib, idx, q))
+    resolved = resolve(lib, idx, q)
+    matched = core_filter.search(idx.tracks, q, resolved)
+    page = matched[q.offset : q.offset + limit]
+    scores = resolved.text_scores
     return TrackPage(
         total=len(matched),
         offset=q.offset,
-        tracks=[summary(t) for t in matched[q.offset : q.offset + limit]],
+        tracks=[summary(t) for t in page],
         query_echo=echo,
+        scores=[scores[t.id] for t in page] if scores is not None else [],
     )
 
 
@@ -154,6 +159,13 @@ def resolve_track_ids(
             raise PluginError(ErrorCode.NOT_FOUND, "no tracks with IDs: " + ", ".join(unknown[:10]))
     else:
         assert query is not None
+        if query.fuzzy_text is not None:
+            raise PluginError(
+                ErrorCode.INVALID_INPUT,
+                "fuzzy_text can't choose the tracks a plan changes, because close spellings "
+                "match too. Search with it, check the results with the user, then pass "
+                "track_ids",
+            )
         _echo(query, 1)  # validates keys
         _check_tags(idx, query)
         ids = [t.id for t in core_filter.search(idx.tracks, query, resolve(lib, idx, query))]

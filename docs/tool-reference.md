@@ -25,6 +25,7 @@ that token after the user agrees (spec §10).
 | [`list_history`](#list_history) | read-only |
 | [`list_my_tags`](#list_my_tags) | read-only |
 | [`list_playlists`](#list_playlists) | read-only |
+| [`list_values`](#list_values) | read-only |
 | [`match_tracklist`](#match_tracklist) | read-only |
 | [`order_tracks`](#order_tracks) | read-only |
 | [`plan_convert`](#plan_convert) | read-only |
@@ -688,6 +689,19 @@ Input:
           },
           "title": "Formats",
           "type": "array"
+        },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
         },
         "genre": {
           "default": [],
@@ -1515,6 +1529,19 @@ Input:
           },
           "title": "Formats",
           "type": "array"
+        },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
         },
         "genre": {
           "default": [],
@@ -2357,6 +2384,19 @@ Input:
           },
           "title": "Formats",
           "type": "array"
+        },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
         },
         "genre": {
           "default": [],
@@ -3355,6 +3395,19 @@ Input:
           "title": "Formats",
           "type": "array"
         },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
+        },
         "genre": {
           "default": [],
           "items": {
@@ -4059,6 +4112,14 @@ Output:
       "additionalProperties": true,
       "title": "Query Echo",
       "type": "object"
+    },
+    "scores": {
+      "default": [],
+      "items": {
+        "type": "number"
+      },
+      "title": "Scores",
+      "type": "array"
     },
     "total": {
       "title": "Total",
@@ -4998,6 +5059,612 @@ Output:
 
 </details>
 
+## list_values
+
+The values one field actually holds in this library, with track counts: genres, artists, labels, My Tags, keys, years, words used in comments and so on. Call it before filtering on a name you are not sure of, to use the library's own spelling ("Minimal / Deep Tech", not "minimal"). contains narrows the list; when nothing contains it, suggestions lists close spellings. scope narrows it with any search_tracks filters. Case and accent variants are merged into the most common spelling unless exact_spelling is true, which lists each spelling separately (to find near-duplicates such as "Deep House" and "Deep house").
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `field` | "genre" \\| "artist" \\| "album" \\| "label" \\| "remixer" \\| "my_tag" \\| "colour" \\| "key" \\| "format" \\| "year" \\| "comment_word" | yes | |
+| `contains` | string or null |  | `null` |
+| `scope` | TrackQuery or null |  | `null` |
+| `sort` | "count" \\| "name" |  | `"count"` |
+| `offset` | integer |  | `0` |
+| `limit` | integer |  | `100` |
+| `exact_spelling` | boolean |  | `false` |
+
+Returns `ValueList`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "$defs": {
+    "SortSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "enum": [
+            "bpm",
+            "key",
+            "artist",
+            "title",
+            "added",
+            "rating",
+            "play_count",
+            "length"
+          ],
+          "title": "Key",
+          "type": "string"
+        },
+        "order": {
+          "default": "asc",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "title": "Order",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "SortSpec",
+      "type": "object"
+    },
+    "TrackQuery": {
+      "additionalProperties": false,
+      "description": "Search filters. Text matching ignores case and accents and matches substrings.",
+      "properties": {
+        "added_after": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive",
+          "title": "Added After"
+        },
+        "added_before": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive",
+          "title": "Added Before"
+        },
+        "album": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Album",
+          "type": "array"
+        },
+        "analysed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analysed"
+        },
+        "artist": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Artist",
+          "type": "array"
+        },
+        "bpm_include_half_double": {
+          "default": false,
+          "description": "Also match half and double the BPM range",
+          "title": "Bpm Include Half Double",
+          "type": "boolean"
+        },
+        "bpm_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm Max"
+        },
+        "bpm_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm Min"
+        },
+        "colours": {
+          "default": [],
+          "description": "Colour names, e.g. Red, Aqua",
+          "items": {
+            "type": "string"
+          },
+          "title": "Colours",
+          "type": "array"
+        },
+        "comment": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Comment",
+          "type": "array"
+        },
+        "compatible_with_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only keys that mix with this one (same, +/-1, relative)",
+          "title": "Compatible With Key"
+        },
+        "exclude_track_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude Track Ids",
+          "type": "array"
+        },
+        "formats": {
+          "default": [],
+          "items": {
+            "enum": [
+              "mp3",
+              "mp4",
+              "m4a",
+              "flac",
+              "wav",
+              "aiff",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+        },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
+        },
+        "genre": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Genre",
+          "type": "array"
+        },
+        "in_playlists": {
+          "default": [],
+          "description": "Playlist path \"Folder/Sub/Name\" or a unique playlist name",
+          "items": {
+            "type": "string"
+          },
+          "title": "In Playlists",
+          "type": "array"
+        },
+        "keys": {
+          "default": [],
+          "description": "Camelot (8A) or classic (Am, A minor, G#m, Abm) keys",
+          "items": {
+            "type": "string"
+          },
+          "title": "Keys",
+          "type": "array"
+        },
+        "label": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Label",
+          "type": "array"
+        },
+        "length_max_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Max S"
+        },
+        "length_min_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Min S"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "At most page_size (default 50)",
+          "title": "Limit"
+        },
+        "my_tags_all": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags All",
+          "type": "array"
+        },
+        "my_tags_any": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags Any",
+          "type": "array"
+        },
+        "my_tags_none": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags None",
+          "type": "array"
+        },
+        "not_in_any_playlist": {
+          "default": false,
+          "title": "Not In Any Playlist",
+          "type": "boolean"
+        },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
+        "offset": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "play_count_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "0 means never played",
+          "title": "Play Count Max"
+        },
+        "play_count_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
+        },
+        "rating_max": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating Max"
+        },
+        "rating_min": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating Min"
+        },
+        "sort": {
+          "default": [],
+          "description": "Default: artist, then title",
+          "items": {
+            "$ref": "#/$defs/SortSpec"
+          },
+          "title": "Sort",
+          "type": "array"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Every word must appear in title, artist, album or comment",
+          "title": "Text"
+        },
+        "title": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Title",
+          "type": "array"
+        },
+        "track_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Track Ids",
+          "type": "array"
+        }
+      },
+      "title": "TrackQuery",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "contains": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Contains"
+    },
+    "exact_spelling": {
+      "default": false,
+      "title": "Exact Spelling",
+      "type": "boolean"
+    },
+    "field": {
+      "enum": [
+        "genre",
+        "artist",
+        "album",
+        "label",
+        "remixer",
+        "my_tag",
+        "colour",
+        "key",
+        "format",
+        "year",
+        "comment_word"
+      ],
+      "title": "Field",
+      "type": "string"
+    },
+    "limit": {
+      "default": 100,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "scope": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrackQuery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "sort": {
+      "default": "count",
+      "enum": [
+        "count",
+        "name"
+      ],
+      "title": "Sort",
+      "type": "string"
+    }
+  },
+  "required": [
+    "field"
+  ],
+  "title": "list_valuesArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "ValueCount": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "count"
+      ],
+      "title": "ValueCount",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "field": {
+      "title": "Field",
+      "type": "string"
+    },
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "scope_echo": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scope Echo"
+    },
+    "suggestions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ValueCount"
+      },
+      "title": "Suggestions",
+      "type": "array"
+    },
+    "total": {
+      "title": "Total",
+      "type": "integer"
+    },
+    "values": {
+      "items": {
+        "$ref": "#/$defs/ValueCount"
+      },
+      "title": "Values",
+      "type": "array"
+    }
+  },
+  "required": [
+    "field",
+    "total",
+    "offset",
+    "values"
+  ],
+  "title": "ValueList",
+  "type": "object"
+}
+```
+
+</details>
+
 ## match_tracklist
 
 Match a pasted tracklist (one track per line, up to 500; "Artist - Title", with or without numbers, times or [Label]) against the library, offline. Each line is owned (score 0.85 or more), maybe (0.6 or more: confirm with the user) or missing. owned_track_ids is ready for a playlist create; missing_lines is the shopping list. lines pages the details with offset and limit.
@@ -5763,6 +6430,19 @@ Input:
           },
           "title": "Formats",
           "type": "array"
+        },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
         },
         "genre": {
           "default": [],
@@ -6645,6 +7325,19 @@ Input:
           },
           "title": "Formats",
           "type": "array"
+        },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
         },
         "genre": {
           "default": [],
@@ -8130,6 +8823,19 @@ Input:
           "title": "Formats",
           "type": "array"
         },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
+        },
         "genre": {
           "default": [],
           "items": {
@@ -9198,6 +9904,19 @@ Input:
           "title": "Formats",
           "type": "array"
         },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
+        },
         "genre": {
           "default": [],
           "items": {
@@ -9875,6 +10594,19 @@ Input:
           "title": "Formats",
           "type": "array"
         },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
+        },
         "genre": {
           "default": [],
           "items": {
@@ -10244,6 +10976,14 @@ Output:
       "additionalProperties": true,
       "title": "Query Echo",
       "type": "object"
+    },
+    "scores": {
+      "default": [],
+      "items": {
+        "type": "number"
+      },
+      "title": "Scores",
+      "type": "array"
     },
     "total": {
       "title": "Total",

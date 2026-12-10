@@ -15,6 +15,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
 from trackchat import __version__
+from trackchat.core.values import ValueField, ValueSort
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.models.export import PlaylistExport
 from trackchat.models.gig import GigReadiness
@@ -27,6 +28,7 @@ from trackchat.models.query import TrackQuery
 from trackchat.models.status import LibraryStatus
 from trackchat.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from trackchat.models.tracklist import TracklistMatch
+from trackchat.models.values import ValueList
 from trackchat.runtime import Runtime
 from trackchat.tools import (
     collection,
@@ -42,6 +44,7 @@ from trackchat.tools import (
     safety,
     search,
     sets,
+    values,
 )
 from trackchat.tools import tracklist as tracklist_tool
 from trackchat.tools.status import library_status
@@ -160,6 +163,29 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     async def list_my_tags() -> MyTagTree:
         """My Tag sections and their tags, with how many tracks carry each tag."""
         return await rt.run(playlists.list_my_tags, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_values(
+        field: ValueField,
+        contains: str | None = None,
+        scope: TrackQuery | None = None,
+        sort: ValueSort = "count",
+        offset: int = 0,
+        limit: int = 100,
+        exact_spelling: bool = False,
+    ) -> ValueList:
+        """The values one field actually holds in this library, with track counts: genres,
+        artists, labels, My Tags, keys, years, words used in comments and so on. Call it
+        before filtering on a name you are not sure of, to use the library's own spelling
+        ("Minimal / Deep Tech", not "minimal"). contains narrows the list; when nothing
+        contains it, suggestions lists close spellings. scope narrows it with any
+        search_tracks filters. Case and accent variants are merged into the most common
+        spelling unless exact_spelling is true, which lists each spelling separately (to
+        find near-duplicates such as "Deep House" and "Deep house")."""
+        return await rt.run(
+            values.list_values, rt, field, contains, scope, sort, offset, limit, exact_spelling
+        )
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
