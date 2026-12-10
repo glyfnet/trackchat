@@ -1,29 +1,12 @@
 {
   "name": "trackchat",
   "displayName": "TrackChat",
-  "version": "0.2.0",
-  "description": "Unofficial DJ library prep for your local Rekordbox library: search, tag fixes, playlists and smart playlists, set prep, gig-readiness checks, play history, tracklist matching, playlist export and quality audits, with previews and backups before every write. Not affiliated with AlphaTheta or Pioneer DJ.",
+  "version": "0.4.0",
+  "description": "Skills for TrackChat, unofficial DJ library prep in the Claude desktop app's chat: search, tag fixes, playlists and smart playlists, set prep, gig-readiness checks, play history, tracklist matching, playlist export and quality audits, with previews and backups before every write. Needs the TrackChat server on your computer (see the README). Not affiliated with AlphaTheta or Pioneer DJ.",
   "author": {
     "name": "Eric Greene"
   },
   "license": "MIT",
-  "mcpServers": {
-    "trackchat": {
-      "command": "uv",
-      "args": [
-        "run",
-        "--project",
-        "${CLAUDE_PLUGIN_ROOT}",
-        "--frozen",
-        "--no-dev",
-        "--quiet",
-        "trackchat"
-      ],
-      "env": {
-        "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv"
-      }
-    }
-  },
   "repository": "https://github.com/glyfnet/trackchat",
   "homepage": "https://github.com/glyfnet/trackchat#readme",
   "documentationUrl": "https://github.com/glyfnet/trackchat/blob/main/docs/tool-reference.md",

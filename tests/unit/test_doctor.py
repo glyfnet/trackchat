@@ -3,11 +3,6 @@
 from __future__ import annotations
 
 import io
-import json
-import os
-import re
-import shutil
-import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -23,9 +18,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(autouse=True)
-def no_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_processes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(processes, "rekordbox_running", lambda: False)
     monkeypatch.setattr(processes, "agent_running", lambda: False)
+    # Never read the real desktop app's config from a test.
+    monkeypatch.setenv("TRACKCHAT_DESKTOP_CONFIG", str(tmp_path / "no-app" / "config.json"))
 
 
 @pytest.fixture
@@ -98,51 +95,3 @@ def test_entry_point_rejects_unknown_args(
     assert exc.value.code == 2
     captured = capsys.readouterr()
     assert captured.out == "" and "usage" in captured.err
-
-
-def test_setup_skill_uses_the_manifest_command() -> None:
-    """The skill installs exactly what the server will run, without dev tools."""
-    manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
-    server = manifest["mcpServers"]["trackchat"]
-    assert "--no-dev" in server["args"]
-    skill = (ROOT / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8")
-    command = re.search(r"^\s*UV_PROJECT_ENVIRONMENT=.*$", skill, re.MULTILINE)
-    assert command
-    args = command.group(0).replace('"', "").split()
-    env = server["env"]["UV_PROJECT_ENVIRONMENT"]
-    assert args[0] == f"UV_PROJECT_ENVIRONMENT={env}"
-    assert args[1:] == [server["command"], *server["args"], "doctor"]
-
-
-def test_hooks_json_runs_the_uv_check() -> None:
-    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())
-    start = hooks["hooks"]["SessionStart"][0]["hooks"][0]
-    assert "check_uv.sh" in start["command"] and start["shell"] == "bash"
-
-
-@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
-@pytest.mark.parametrize("uv_present", [True, False])
-def test_check_uv_hook(tmp_path: Path, uv_present: bool) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    if uv_present:
-        fake = bin_dir / "uv"
-        fake.write_text("#!/bin/sh\nexit 0\n")
-        fake.chmod(0o755)
-    sh = shutil.which("sh")
-    assert sh
-    env = {**os.environ, "PATH": str(bin_dir)}
-    result = subprocess.run(
-        [sh, str(ROOT / "hooks" / "check_uv.sh")],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-    assert result.returncode == 0
-    if uv_present:
-        assert result.stdout == ""
-    else:
-        payload = json.loads(result.stdout)
-        assert "uv" in payload["systemMessage"]
-        assert payload["hookSpecificOutput"]["hookEventName"] == "SessionStart"

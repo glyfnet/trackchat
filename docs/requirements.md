@@ -72,7 +72,7 @@ spec and every later task refer to. Priority: **M** = must have for v1,
 | FR-54 | M | Restore the library from a chosen plugin backup (only while Rekordbox is closed). | plugin |
 | FR-55 | M | Writes that touch more than a threshold number of tracks (default 50) need explicit confirmation of the count. | plugin |
 | FR-56 | S | Keep a local change log (what changed, when, which backup) that the user can list. | plugin |
-| FR-57 | S | The plugin ships a hook that stops Claude's own file tools from changing the plugin config (including `writes_enabled`), the Rekordbox database files, or the plugin's backups. | Claude Code `PreToolUse` hook |
+| FR-57 | — | *Withdrawn 2026-12-09 (spec D-27): TrackChat runs only in the desktop app's chat, which loads no plugin hooks.* The plugin ships a hook that stops Claude's own file tools from changing the plugin config (including `writes_enabled`), the Rekordbox database files, or the plugin's backups. | Claude Code `PreToolUse` hook |
 
 ### 1.7 Skills (workflows)
 
@@ -99,6 +99,7 @@ validation) is enforced by the server.
 | FR-82 | S | Match a pasted tracklist against the library, offline and fuzzily, and say which tracks the user owns and which are missing. | plugin |
 | FR-83 | S | Export a playlist as M3U8, CSV or a printable setlist. The server returns the text; it writes no files. | plugin |
 | FR-84 | S | Quality audit: lossy copies below a bitrate, and which have a better copy in the library, with a plan to swap the better copy into the playlists. | plugin, PRB |
+| FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures
 
@@ -122,10 +123,10 @@ validation) is enforced by the server.
 | NFR-06 | **Testing:** unit tests for pure logic (query building, ordering, key compatibility). Integration tests against the locally built fixture (FR-70–74), never the live library. CI runs unit tests only. `make check` runs lint, type checks and tests, and must pass. |
 | NFR-07 | **Typed contracts:** every tool's input and output is a Pydantic model, and the tool reference is generated from those models. |
 | NFR-08 | **One writer:** only one write operation at a time, under a lock, through a single shared `Rekordbox6Database` handle (D-01). |
-| NFR-09 | **Easy install:** install the plugin, and dependencies are fetched automatically (`uvx`/`uv`). FFmpeg is needed only for convert. |
+| NFR-09 | **Easy install:** `uv tool install` then `trackchat desktop install` connects the Claude desktop app; the skills come from the plugin. uv fetches Python and every dependency. FFmpeg is needed only for convert. |
 | NFR-10 | **Clear failures:** an unknown Rekordbox schema or version puts the server in read-only mode with an explanation. |
 | NFR-11 | **Privacy:** logs never contain file paths or track names unless debug logging is turned on. |
-| NFR-12 | **Survives plugin updates:** nothing is written inside the installed plugin folder. The venv goes in Claude Code's plugin data folder; config, backups and the change log go in the user data folder, so they also survive an uninstall. |
+| NFR-12 | **Survives updates:** nothing is written inside the installed plugin folder or the package. The package lives in uv's tools folder; config, backups and the change log go in the user data folder, so they also survive an uninstall. |
 | NFR-13 | **Errors reach Claude:** every failure the server expects comes back as a tool error with a stable code, never as a generic "Error executing tool". |
 
 ## 3. Decisions

@@ -15,9 +15,10 @@ import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal, TextIO
 
-from trackchat import __version__
+from trackchat import __version__, desktop
 from trackchat.errors import PluginError
 from trackchat.models.status import LibraryStatus
 from trackchat.runtime import Runtime
@@ -98,7 +99,21 @@ def _ffmpeg_check(which: Callable[[str], str | None]) -> Check:
     )
 
 
-def run_checks(rt: Runtime, which: Callable[[str], str | None] = shutil.which) -> list[Check]:
+def _desktop_check(config_path: Path) -> Check | None:
+    """Whether the Claude desktop app starts trackchat (FR-85). Silent without the app."""
+    state, detail = desktop.connection_state(config_path)
+    if state == "missing":
+        return None
+    levels: dict[str, Level] = {"on": "OK", "off": "INFO", "broken": "WARN"}
+    level = levels[state]
+    return Check(level, "desktop", detail)
+
+
+def run_checks(
+    rt: Runtime,
+    which: Callable[[str], str | None] = shutil.which,
+    desktop_config: Path | None = None,
+) -> list[Check]:
     v = sys.version_info
     checks = [Check("OK", "python", f"Python {v.major}.{v.minor}.{v.micro}, plugin {__version__}")]
     try:
@@ -111,6 +126,8 @@ def run_checks(rt: Runtime, which: Callable[[str], str | None] = shutil.which) -
         checks.extend(_library_checks(status))
         checks.extend(_config_checks(status))
     checks.append(_ffmpeg_check(which))
+    if desktop_config is not None and (check := _desktop_check(desktop_config)):
+        checks.append(check)
     return checks
 
 
@@ -121,7 +138,7 @@ def report(checks: list[Check], out: TextIO) -> int:
     out.write(
         "\nSetup is not complete: fix the FAIL lines above.\n"
         if failed
-        else "\nReady. Restart Claude Code or run /reload-plugins if the server failed before.\n"
+        else "\nReady. If trackchat's tools were missing, quit and reopen the Claude desktop app.\n"
     )
     return 1 if failed else 0
 
@@ -129,6 +146,7 @@ def report(checks: list[Check], out: TextIO) -> int:
 def main(out: TextIO | None = None) -> int:
     rt = Runtime()
     try:
-        return report(run_checks(rt), out or sys.stdout)
+        checks = run_checks(rt, desktop_config=desktop.default_config_path())
+        return report(checks, out or sys.stdout)
     finally:
         rt.close()

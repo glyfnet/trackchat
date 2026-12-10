@@ -1,9 +1,10 @@
 # CLAUDE.md
 
-A Claude Code plugin (`trackchat`) whose MCP server edits a local Rekordbox
-6/7 library. The spec is the source of truth: read
-[docs/specification.md](docs/specification.md) before changing behaviour,
-and cite the FR/NFR/D IDs a change implements.
+A local MCP server (`trackchat`) for the Claude desktop app's chat that
+edits a local Rekordbox 6/7 library, plus a skills-only plugin (D-27).
+`trackchat desktop install` connects the desktop app (D-26). The spec is
+the source of truth: read [docs/specification.md](docs/specification.md)
+before changing behaviour, and cite the FR/NFR/D IDs a change implements.
 
 ## Commands
 
