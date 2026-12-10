@@ -62,6 +62,7 @@ from trackchat.tools import (
 )
 from trackchat.tools import tracklist as tracklist_tool
 from trackchat.tools import upgrades as upgrades_tool
+from trackchat.tools.phrase_cues import CueType, RemoveType
 from trackchat.tools.status import library_status
 
 log = logging.getLogger("trackchat")
@@ -576,12 +577,16 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
     async def get_phrases(
-        track_id: str, bars_left: list[int] | None = None, intro_end: bool = True
+        track_id: str,
+        bars_left: list[int] | None = None,
+        intro_end: bool = True,
+        cue_type: CueType = "memory",
     ) -> TrackPhrases:
         """A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse,
-        Bridge, Outro, with start time and length in bars), its cues, and the memory
-        cues plan_phrase_cues would add."""
-        return await rt.run(phrase_cues.get_phrases, rt, track_id, bars_left, intro_end)
+        Bridge, Outro, with start time and length in bars), its cues, the cues
+        plan_phrase_cues would add for cue_type, and pads_taken: hot cues it would put on
+        pads that already hold another cue."""
+        return await rt.run(phrase_cues.get_phrases, rt, track_id, bars_left, intro_end, cue_type)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
@@ -591,13 +596,19 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         max_existing_cues: int | None = 1,
         bars_left: list[int] | None = None,
         intro_end: bool = True,
+        cue_type: CueType = "memory",
+        colours: bool = True,
+        replace_hot_cues_on: list[str] | None = None,
     ) -> Plan:
-        """Preview adding memory cues from Rekordbox's phrase analysis: Intro, Intro end
-        (unless intro_end=false), Outro, and bars_left bars before the end (default 32
-        and 16). Only tracks with at most max_existing_cues cues (default 1: just the
-        first cue; null: any track); no tracks or query means the whole collection. Hot
-        cues are never changed, and points near an existing memory cue are left out.
-        Show the plan to the user, then apply_plan."""
+        """Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless
+        intro_end=false), Outro and bars_left bars before the end (default 32 and 16), as
+        memory cues, hot cues (pads in time order from A) or both. Coloured: Intro green,
+        Intro end aqua, 32 bars left orange, 16 bars left red, Outro purple (colours=false
+        for none; uncoloured cues with these names get coloured too). Only tracks with at
+        most max_existing_cues cues (default 1; null: any); no tracks or query means the
+        whole collection. A hot cue pad that holds another cue is skipped and listed in the
+        warnings: ask the user track by track, then plan again with those track IDs in
+        replace_hot_cues_on to replace them. Show the plan, then apply_plan."""
         return await rt.run(
             phrase_cues.plan_phrase_cues,
             rt,
@@ -606,6 +617,26 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             max_existing_cues,
             bars_left,
             intro_end,
+            cue_type,
+            colours,
+            replace_hot_cues_on,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_remove_cues(
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        cue_type: RemoveType = "any",
+        pads: list[str] | None = None,
+        comments: list[str] | None = None,
+    ) -> Plan:
+        """Preview deleting cues from the given tracks (track_ids or query; required).
+        Every filter given must match: cue_type hot, memory or any; pads (hot cue letters A
+        to H); comments (exact, any case: for example the phrase cue names). Only after the
+        user asks for it; show the cues listed, then apply_plan."""
+        return await rt.run(
+            phrase_cues.plan_remove_cues, rt, track_ids, query, cue_type, pads, comments
         )
 
     @server.tool(annotations=READ_ONLY)

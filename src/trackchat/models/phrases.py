@@ -22,6 +22,7 @@ class CueInfo(BaseModel):
     label: str  # "hot cue A", "memory cue"
     at: str
     comment: str
+    colour: str | None = None  # green, aqua, orange, red, purple...
 
 
 class TrackPhrases(BaseModel):
@@ -32,5 +33,8 @@ class TrackPhrases(BaseModel):
     mood: str | None  # high, mid or low; None without phrase analysis
     phrases: list[PhraseInfo]
     cues: list[CueInfo]
-    #: The memory cues plan_phrase_cues would add now.
+    #: The cues plan_phrase_cues would add now (for get_phrases' cue_type).
     would_add: list[CueInfo]
+    #: Hot cues it would add on pads that already hold another cue: only with
+    #: the user's yes for this track (replace_hot_cues_on).
+    pads_taken: list[CueInfo] = []

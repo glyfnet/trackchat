@@ -254,7 +254,7 @@ def cue_rows(db: Rekordbox6Database, track_ids: list[str] | None = None) -> list
     rows = db.session.execute(
         text(
             "SELECT q.ID, q.ContentID, q.Kind, q.InMsec, q.OutMsec, q.Comment, "
-            "q.ColorTableIndex FROM djmdCue q JOIN djmdContent c ON c.ID = q.ContentID "
+            "q.ColorTableIndex, q.Color FROM djmdCue q JOIN djmdContent c ON c.ID = q.ContentID "
             "WHERE COALESCE(q.rb_local_deleted, 0) = 0 AND COALESCE(c.rb_local_deleted, 0) = 0"
         )
     )
@@ -268,6 +268,7 @@ def cue_rows(db: Rekordbox6Database, track_ids: list[str] | None = None) -> list
             out_ms=int(r[4] if r[4] is not None else -1),
             comment=str(r[5] or ""),
             colour=None if r[6] is None else int(r[6]),
+            color=None if r[7] is None else int(r[7]),
         )
         for r in rows
         if want is None or str(r[1]) in want

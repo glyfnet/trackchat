@@ -16,7 +16,7 @@ import pytest
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.runtime import Runtime
 from trackchat.tools import safety
-from trackchat.tools.phrase_cues import get_phrases, plan_phrase_cues
+from trackchat.tools.phrase_cues import get_phrases, plan_phrase_cues, plan_remove_cues
 
 
 @pytest.fixture
@@ -68,7 +68,9 @@ def test_plan_and_apply_keeps_both_cue_stores_in_step(rt: Runtime, library_dir: 
             "SELECT DISTINCT Color, ColorTableIndex, ActiveLoop, OutMsec, InFrame = InMsec*150/1000"
             " FROM djmdCue WHERE Kind = 0"
         ).fetchall()
-        assert shapes == [(-1, None, None, -1, 1)]  # Rekordbox's memory cue shape (survey)
+        # Rekordbox's plain memory cue shape, or a coloured one (survey, "Cue colours").
+        assert set(shapes) <= {(-1, None, None, -1, 1)} | {(c, 0, None, -1, 1) for c in range(8)}
+        assert any(s[0] >= 0 for s in shapes)
     finally:
         con.close()
 
@@ -80,3 +82,83 @@ def test_bad_bars(rt: Runtime) -> None:
     with pytest.raises(PluginError) as e:
         plan_phrase_cues(rt, bars_left=[0])
     assert e.value.code is ErrorCode.INVALID_INPUT
+
+
+def _cues(library_dir: Path, tid: str) -> list[tuple[int, int, str, int | None, int | None]]:
+    con = sqlite3.connect(library_dir / "master.db")
+    try:
+        rows = con.execute(
+            "SELECT Kind, InMsec, COALESCE(Comment, ''), Color, ColorTableIndex FROM djmdCue "
+            "WHERE ContentID = ? ORDER BY InMsec, Kind",
+            (tid,),
+        ).fetchall()
+        cc = con.execute(
+            "SELECT Cues, rb_cue_count FROM contentCue WHERE ContentID = ?", (tid,)
+        ).fetchone()
+        assert cc is not None and cc[1] == len(rows) == len(json.loads(cc[0]))
+        return rows
+    finally:
+        con.close()
+
+
+def _phrased_track(rt: Runtime) -> str:
+    idx = rt.library(rt.load_config()).index()
+    for t in idx.tracks:
+        p = get_phrases(rt, t.id, cue_type="hot")
+        if len(p.would_add) >= 3 and not p.pads_taken:
+            return t.id
+    pytest.skip("no track with room for hot cues")
+
+
+def test_hot_cues_in_time_order_with_colours(rt: Runtime, library_dir: Path) -> None:
+    tid = _phrased_track(rt)
+    before = _cues(library_dir, tid)
+    plan = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="hot")
+    assert plan.affected_count == 1
+    safety.apply_plan(rt, plan.token)
+    after = _cues(library_dir, tid)
+    new_hot = [c for c in after if c[0] != 0 and c not in before]
+    assert new_hot and all(c[3] == -1 and c[4] in {22, 14, 38, 42, 56, 32} for c in new_hot)
+    kinds = [c[0] for c in sorted(new_hot, key=lambda c: c[1])]
+    assert kinds == sorted(kinds)  # later points on later pads
+    names = {c[2]: c[4] for c in new_hot}
+    if "Outro" in names:
+        assert names["Outro"] == 56  # purple
+    again = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="hot")
+    assert again.affected_count == 0
+
+
+def test_taken_pads_need_naming_the_track(rt: Runtime, library_dir: Path) -> None:
+    idx = rt.library(rt.load_config()).index()
+    tid = next((t.id for t in idx.tracks if get_phrases(rt, t.id, cue_type="hot").pads_taken), None)
+    if tid is None:
+        pytest.skip("no track with a taken pad")
+    plan = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="hot")
+    assert {s.reason for s in plan.skipped if s.track_id == tid} == {"hot_cue_pads_taken"}
+    assert any(tid in w for w in plan.warnings)
+    replace = plan_phrase_cues(
+        rt, track_ids=[tid], max_existing_cues=None, cue_type="hot", replace_hot_cues_on=[tid]
+    )
+    assert replace.affected_count == 1
+    assert any("REMOVED" in w for w in replace.warnings)
+    assert any(a.startswith("- hot cue") for a in replace.changes[0].after)
+    safety.apply_plan(rt, replace.token)
+    _cues(library_dir, tid)  # both stores still agree
+
+
+def test_remove_cues_by_comment(rt: Runtime, library_dir: Path) -> None:
+    tid = _phrased_track(rt)
+    plan = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="both")
+    safety.apply_plan(rt, plan.token)
+    with_phrase = _cues(library_dir, tid)
+    assert any(c[2] == "Intro" for c in with_phrase)
+    with pytest.raises(PluginError):
+        plan_remove_cues(rt)  # no whole-library default
+    gone = plan_remove_cues(rt, track_ids=[tid], cue_type="memory", comments=["intro"])
+    assert gone.affected_count == 1
+    safety.apply_plan(rt, gone.token)
+    left = _cues(library_dir, tid)
+    assert not any(c[0] == 0 and c[2] == "Intro" for c in left)
+    assert any(c[0] != 0 and c[2] == "Intro" for c in left) or not any(
+        c[0] != 0 and c[2] == "Intro" for c in with_phrase
+    )
