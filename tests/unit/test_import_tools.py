@@ -19,7 +19,8 @@ def rt(tmp_path: Path) -> Iterator[Runtime]:
     data = tmp_path / "data"
     data.mkdir()
     (data / "config.toml").write_text(
-        f'writes_enabled = true\nimport_folder = "{tmp_path / "imports"}"\n'
+        # A TOML literal string, so Windows backslashes aren't escapes.
+        f"writes_enabled = true\nimport_folder = '{tmp_path / 'imports'}'\n"
     )
     runtime = Runtime(data, db_path=tmp_path / "none.db")
     yield runtime
