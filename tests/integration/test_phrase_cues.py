@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from trackchat.core.phrase_cues import HOT_CUE_COLOR
+from trackchat.core.cue_schemes import role_of, split_name
+from trackchat.core.phrase_cues import HOT_CUE_COLOR, HOT_ROLES
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.runtime import Runtime
 from trackchat.tools import safety
@@ -129,7 +130,7 @@ def test_hot_cues_on_fixed_pads_with_colours(rt: Runtime, library_dir: Path) -> 
     assert len(new_hot) <= 8
     names = {c[2]: c[4] for c in new_hot}
     pads = {c[2]: c[0] for c in new_hot}
-    assert not any(n == "Intro end" or n.endswith("bars left") for n in pads)  # D-39
+    assert all(role_of(n) in HOT_ROLES for n in pads)  # D-39: no plain Intro end/countdown
     if "Outro" in names:
         assert names["Outro"] == 56 and pads["Outro"] == 9  # purple, pad H
     if "Drop" in pads:
@@ -185,9 +186,11 @@ def test_sections_and_schemes(rt: Runtime, library_dir: Path) -> None:
     tid = _phrased_track(rt)
     plain = get_phrases(rt, tid, cue_type="memory", sections=[])
     full = get_phrases(rt, tid, cue_type="memory", colour_scheme="energy")
-    assert {c.comment for c in plain.would_add} <= {c.comment for c in full.would_add}
+    # A section on a mix point shares its name ("Drop / Intro end", D-40).
+    names = {part for c in full.would_add for part in split_name(c.comment) if part}
+    assert {c.comment for c in plain.would_add} <= names
     for c in full.would_add:
-        if c.comment.startswith("Drop"):
+        if c.comment.startswith("Drop") and split_name(c.comment)[1] is None:
             assert c.colour == "red"
         if c.comment == "Intro":
             assert c.colour == "green"

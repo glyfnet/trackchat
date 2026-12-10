@@ -46,7 +46,7 @@ def test_redo_moves_trackchat_cues_and_keeps_the_users() -> None:
     )
     assert sorted(c.id for c in tc.remove) == ["bars", "old"]
     assert {(k, c.comment) for k, c in tc.add} == {
-        (2, "Drop"),
+        (2, "Drop / Intro end"),  # the drop starts where the intro ends (D-40)
         (5, "Drop 2"),
         (8, "Breakdown"),
         (9, "Outro"),
@@ -54,4 +54,4 @@ def test_redo_moves_trackchat_cues_and_keeps_the_users() -> None:
     plain = _track_cues(
         EDM, existing, cue_type="hot", bars=[32, 16], intro_end=True, scheme=None, replace=False
     )
-    assert plain.remove == [] and [c.comment for _, c, _ in plain.conflicts] == ["Drop"]
+    assert plain.remove == [] and [c.comment for _, c, _ in plain.conflicts] == ["Drop / Intro end"]

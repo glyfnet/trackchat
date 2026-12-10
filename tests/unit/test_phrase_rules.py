@@ -253,3 +253,26 @@ def test_assign_pads_cover_and_conflicts() -> None:
     got = assign_pads(MS, layout, [("a", 1, MS[0]), ("h", 9, MS[150])])
     assert [(k, c.comment) for k, c in got.add] == [(2, "Drop")]
     assert [(k, c.comment, old) for k, c, old in got.conflicts] == [(9, "Outro", "h")]
+
+
+def test_a_section_on_a_mix_point_shares_its_name() -> None:
+    """D-40: the intro ends where the drop starts; the last breakdown is 32 bars out."""
+    marks = [
+        PhraseMark(1, "Intro"),
+        PhraseMark(33, "Chorus"),
+        PhraseMark(97, "Down"),
+        PhraseMark(129, "Chorus"),
+        PhraseMark(193, "Outro"),
+    ]
+    end = 97 + 32 * 4  # 32 bars left falls on the Down at 97
+    scheme = SCHEMES["mix_zones"]
+    kw = {"mood": "high", "sections": ["drop", "breakdown"], "scheme": scheme, "bars_left": [32]}
+    memory = {c.comment: c.colour for c in plan_cues(MS, marks, end, **kw)}
+    hot = {c.comment: c.colour for c in plan_cues(MS, marks, end, hot=True, **kw)}
+    assert "Drop / Intro end" in memory and "Breakdown / 32 bars left" in memory
+    assert "Intro end" not in memory and "Drop" not in memory  # one cue, one name
+    assert memory["Drop / Intro end"] == "aqua" and hot["Drop / Intro end"] == "pink"
+    assert memory["Breakdown / 32 bars left"] == "red"  # the only countdown point
+    assert hot["Breakdown / 32 bars left"] == "blue"
+    assert set(hot) == {"Intro", "Drop / Intro end", "Breakdown / 32 bars left", "Drop 2", "Outro"}
+    assert role_of("Drop 2 / 16 bars left") == "Drop"

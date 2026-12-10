@@ -120,17 +120,31 @@ SCHEMES: dict[str, Scheme] = {
 }
 
 
+#: Joins a section and the mix point on the same beat: "Drop / Intro end" (D-40).
+SEP = " / "
+
+
+def split_name(comment: str) -> tuple[str, str | None]:
+    """(section or point, the mix point sharing its beat or None)."""
+    first, sep, second = comment.partition(SEP)
+    return (first, second) if sep else (comment, None)
+
+
 def bars_left_name(bars: int) -> str:
     return f"{bars} bars left"
 
 
 def parse_bars_left(comment: str) -> int | None:
-    head, _, tail = comment.partition(" ")
+    """N for "N bars left", alone or as the mix point of a shared name."""
+    first, second = split_name(comment)
+    head, _, tail = (second or first).partition(" ")
     return int(head) if tail == "bars left" and head.isdigit() else None
 
 
 def role_of(comment: str) -> str | None:
-    """The scheme role of a TrackChat point name: "Drop 2" is a Drop."""
+    """The scheme role of a TrackChat point name: "Drop 2" and "Drop / Intro end"
+    are Drops."""
+    comment = split_name(comment)[0]
     if comment in ROLES:
         return comment
     head, _, tail = comment.rpartition(" ")
@@ -143,8 +157,15 @@ def get_scheme(name: str | None) -> Scheme | None:
     return SCHEMES.get(name or DEFAULT_SCHEME)
 
 
-def colour_for(comment: str, bars_left: Sequence[int], scheme: Scheme) -> str | None:
-    """The scheme's colour for a point name, or None for a name it doesn't know."""
+def colour_for(
+    comment: str, bars_left: Sequence[int], scheme: Scheme, *, hot: bool = False
+) -> str | None:
+    """The scheme's colour for a point name, or None for a name it doesn't know.
+    A shared name takes its section's colour on a hot cue and its mix point's
+    on a memory cue (D-40)."""
+    first, second = split_name(comment)
+    if second is not None:
+        return colour_for(first if hot else second, bars_left, scheme)
     role = role_of(comment)
     if role is not None:
         return scheme.colours[role]
