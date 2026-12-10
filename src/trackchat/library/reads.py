@@ -12,6 +12,7 @@ from pyrekordbox.db6.tables import DjmdContent
 from sqlalchemy import text
 
 from trackchat.core import smart
+from trackchat.core.cues import Cue
 from trackchat.core.smart import Raw
 from trackchat.errors import PluginError
 from trackchat.library.index import parse_date
@@ -230,6 +231,48 @@ def cue_counts(db: Rekordbox6Database, track_ids: list[str]) -> dict[str, int]:
         if str(cid) in want:
             out[str(cid)] += 1
     return out
+
+
+def cue_rows(db: Rekordbox6Database, track_ids: list[str] | None = None) -> list[Cue]:
+    """Live cues of live tracks (`djmdCue`, survey "Cues"); all tracks when None."""
+    rows = db.session.execute(
+        text(
+            "SELECT q.ID, q.ContentID, q.Kind, q.InMsec, q.OutMsec, q.Comment, "
+            "q.ColorTableIndex FROM djmdCue q JOIN djmdContent c ON c.ID = q.ContentID "
+            "WHERE COALESCE(q.rb_local_deleted, 0) = 0 AND COALESCE(c.rb_local_deleted, 0) = 0"
+        )
+    )
+    want = None if track_ids is None else set(track_ids)
+    return [
+        Cue(
+            id=str(r[0]),
+            track_id=str(r[1]),
+            kind=int(r[2] or 0),
+            in_ms=int(r[3] or 0),
+            out_ms=int(r[4] if r[4] is not None else -1),
+            comment=str(r[5] or ""),
+            colour=None if r[6] is None else int(r[6]),
+        )
+        for r in rows
+        if want is None or str(r[1]) in want
+    ]
+
+
+def history_entries(db: Rekordbox6Database, track_ids: list[str]) -> int:
+    """How many live play-history rows the tracks have."""
+    want = set(track_ids)
+    rows = db.session.execute(
+        text("SELECT ContentID FROM djmdSongHistory WHERE COALESCE(rb_local_deleted, 0) = 0")
+    )
+    return sum(1 for (cid,) in rows if str(cid) in want)
+
+
+def file_sizes(db: Rekordbox6Database) -> dict[str, int]:
+    """Live track ID -> `FileSize` as Rekordbox stored it (0 when unknown)."""
+    rows = db.session.execute(
+        text("SELECT ID, FileSize FROM djmdContent WHERE COALESCE(rb_local_deleted, 0) = 0")
+    )
+    return {str(i): int(n or 0) for i, n in rows}
 
 
 @dataclass(frozen=True)

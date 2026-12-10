@@ -38,9 +38,11 @@ that token after the user agrees (spec §10).
 | [`order_tracks`](#order_tracks) | read-only |
 | [`plan_convert`](#plan_convert) | read-only |
 | [`plan_import`](#plan_import) | read-only |
+| [`plan_merge_duplicates`](#plan_merge_duplicates) | read-only |
 | [`plan_my_tags`](#plan_my_tags) | read-only |
 | [`plan_playlist_change`](#plan_playlist_change) | read-only |
 | [`plan_relink`](#plan_relink) | read-only |
+| [`plan_remove_duplicate_cues`](#plan_remove_duplicate_cues) | read-only |
 | [`plan_remove_tracks`](#plan_remove_tracks) | read-only |
 | [`plan_restore`](#plan_restore) | read-only |
 | [`plan_track_edit`](#plan_track_edit) | read-only |
@@ -640,15 +642,17 @@ Output:
 
 ## check_library
 
-Find problems: missing_files (the audio file isn't on disk), duplicates (same file, or same artist and title; "(Original Mix)" and "(Extended Mix)" are ignored unless strict_duplicates) and untagged (no artist, genre, BPM or key, or not analysed). Default: all three. totals gives the full counts; offset and limit page each list separately. scope narrows it with search_tracks filters.
+Find problems: missing_files (the audio file isn't on disk), duplicates (same file; same artist and title, where "(Original Mix)" and "(Extended Mix)" are ignored unless strict_duplicates; or same_audio: the same length and file size under different tags), untagged (no artist, genre, BPM or key, or not analysed) and duplicate_cues (two hot cues, or two memory cues, within cue_tolerance_ms of each other with the same loop length; include_memory_at_hot_cues also counts a memory cue on a hot cue). Default: all four. totals gives the full counts; offset and limit page each list separately. scope narrows it with search_tracks filters. Fix duplicates with plan_merge_duplicates, cues with plan_remove_duplicate_cues.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
-| `checks` | list["missing_files" \\| "duplicates" \\| "untagged"] or null |  | `null` |
+| `checks` | list["missing_files" \\| "duplicates" \\| "untagged" \\| "duplicate_cues"] or null |  | `null` |
 | `scope` | TrackQuery or null |  | `null` |
 | `strict_duplicates` | boolean |  | `false` |
 | `offset` | integer |  | `0` |
 | `limit` | integer or null |  | `null` |
+| `cue_tolerance_ms` | integer |  | `10` |
+| `include_memory_at_hot_cues` | boolean |  | `false` |
 
 Returns `LibraryCheck`.
 
@@ -1095,7 +1099,8 @@ Input:
             "enum": [
               "missing_files",
               "duplicates",
-              "untagged"
+              "untagged",
+              "duplicate_cues"
             ],
             "type": "string"
           },
@@ -1107,6 +1112,16 @@ Input:
       ],
       "default": null,
       "title": "Checks"
+    },
+    "cue_tolerance_ms": {
+      "default": 10,
+      "title": "Cue Tolerance Ms",
+      "type": "integer"
+    },
+    "include_memory_at_hot_cues": {
+      "default": false,
+      "title": "Include Memory At Hot Cues",
+      "type": "boolean"
     },
     "limit": {
       "anyOf": [
@@ -1237,6 +1252,61 @@ Output:
         "path"
       ],
       "title": "DuplicateCopy",
+      "type": "object"
+    },
+    "DuplicateCue": {
+      "additionalProperties": false,
+      "properties": {
+        "comment": {
+          "title": "Comment",
+          "type": "string"
+        },
+        "cue_id": {
+          "title": "Cue Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "position": {
+          "title": "Position",
+          "type": "string"
+        },
+        "same_as": {
+          "title": "Same As",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cue_id",
+        "label",
+        "position",
+        "comment",
+        "same_as"
+      ],
+      "title": "DuplicateCue",
+      "type": "object"
+    },
+    "DuplicateCueTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "remove": {
+          "items": {
+            "$ref": "#/$defs/DuplicateCue"
+          },
+          "title": "Remove",
+          "type": "array"
+        },
+        "track": {
+          "$ref": "#/$defs/TrackSummary"
+        }
+      },
+      "required": [
+        "track",
+        "remove"
+      ],
+      "title": "DuplicateCueTrack",
       "type": "object"
     },
     "DuplicateGroup": {
@@ -1417,6 +1487,19 @@ Output:
     "checked_tracks": {
       "title": "Checked Tracks",
       "type": "integer"
+    },
+    "duplicate_cue_count": {
+      "default": 0,
+      "title": "Duplicate Cue Count",
+      "type": "integer"
+    },
+    "duplicate_cues": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DuplicateCueTrack"
+      },
+      "title": "Duplicate Cues",
+      "type": "array"
     },
     "duplicates": {
       "default": [],
@@ -6014,7 +6097,9 @@ Output:
             "remove",
             "import",
             "convert",
-            "restore"
+            "restore",
+            "cues",
+            "merge"
           ],
           "title": "Kind",
           "type": "string"
@@ -8232,7 +8317,9 @@ Output:
         "remove",
         "import",
         "convert",
-        "restore"
+        "restore",
+        "cues",
+        "merge"
       ],
       "title": "Kind",
       "type": "string"
@@ -8482,7 +8569,219 @@ Output:
         "remove",
         "import",
         "convert",
-        "restore"
+        "restore",
+        "cues",
+        "merge"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "needs_count_confirmation": {
+      "title": "Needs Count Confirmation",
+      "type": "boolean"
+    },
+    "needs_file_delete_confirmation": {
+      "title": "Needs File Delete Confirmation",
+      "type": "boolean"
+    },
+    "skipped": {
+      "items": {
+        "$ref": "#/$defs/Skip"
+      },
+      "title": "Skipped",
+      "type": "array"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "token": {
+      "title": "Token",
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    },
+    "writes_enabled": {
+      "title": "Writes Enabled",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "token",
+    "kind",
+    "summary",
+    "affected_count",
+    "changes",
+    "changes_total",
+    "skipped",
+    "warnings",
+    "needs_count_confirmation",
+    "needs_file_delete_confirmation",
+    "backs_up_share_files",
+    "writes_enabled",
+    "expires_at"
+  ],
+  "title": "Plan",
+  "type": "object"
+}
+```
+
+</details>
+
+## plan_merge_duplicates
+
+Preview merging duplicate copies of a track into the one to keep: the kept track takes each copy's place in regular playlists, gains their My Tags, play history and play counts, and the highest rating; then the copies are removed from the collection (their files stay on disk). Find groups with check_library (duplicates) and let the user choose which copy to keep. Show the plan, then apply_plan.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `keep_track_id` | string | yes | |
+| `remove_track_ids` | list[string] | yes | |
+
+Returns `Plan`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "keep_track_id": {
+      "title": "Keep Track Id",
+      "type": "string"
+    },
+    "remove_track_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Remove Track Ids",
+      "type": "array"
+    }
+  },
+  "required": [
+    "keep_track_id",
+    "remove_track_ids"
+  ],
+  "title": "plan_merge_duplicatesArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "Change": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "default": null,
+          "title": "Before"
+        },
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Id"
+        }
+      },
+      "required": [
+        "label",
+        "field"
+      ],
+      "title": "Change",
+      "type": "object"
+    },
+    "Skip": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Id"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "Skip",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A preview. Nothing is written until apply_plan(token) (D-08, FR-50, FR-51).",
+  "properties": {
+    "affected_count": {
+      "title": "Affected Count",
+      "type": "integer"
+    },
+    "backs_up_share_files": {
+      "title": "Backs Up Share Files",
+      "type": "boolean"
+    },
+    "changes": {
+      "items": {
+        "$ref": "#/$defs/Change"
+      },
+      "title": "Changes",
+      "type": "array"
+    },
+    "changes_total": {
+      "title": "Changes Total",
+      "type": "integer"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "track_edit",
+        "my_tags",
+        "playlist",
+        "relink",
+        "remove",
+        "import",
+        "convert",
+        "restore",
+        "cues",
+        "merge"
       ],
       "title": "Kind",
       "type": "string"
@@ -9175,7 +9474,9 @@ Output:
         "remove",
         "import",
         "convert",
-        "restore"
+        "restore",
+        "cues",
+        "merge"
       ],
       "title": "Kind",
       "type": "string"
@@ -9978,7 +10279,9 @@ Output:
         "remove",
         "import",
         "convert",
-        "restore"
+        "restore",
+        "cues",
+        "merge"
       ],
       "title": "Kind",
       "type": "string"
@@ -10652,7 +10955,671 @@ Output:
         "remove",
         "import",
         "convert",
-        "restore"
+        "restore",
+        "cues",
+        "merge"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "needs_count_confirmation": {
+      "title": "Needs Count Confirmation",
+      "type": "boolean"
+    },
+    "needs_file_delete_confirmation": {
+      "title": "Needs File Delete Confirmation",
+      "type": "boolean"
+    },
+    "skipped": {
+      "items": {
+        "$ref": "#/$defs/Skip"
+      },
+      "title": "Skipped",
+      "type": "array"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "token": {
+      "title": "Token",
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    },
+    "writes_enabled": {
+      "title": "Writes Enabled",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "token",
+    "kind",
+    "summary",
+    "affected_count",
+    "changes",
+    "changes_total",
+    "skipped",
+    "warnings",
+    "needs_count_confirmation",
+    "needs_file_delete_confirmation",
+    "backs_up_share_files",
+    "writes_enabled",
+    "expires_at"
+  ],
+  "title": "Plan",
+  "type": "object"
+}
+```
+
+</details>
+
+## plan_remove_duplicate_cues
+
+Preview removing duplicate cue points: a hot cue at the same position (within tolerance_ms) as another hot cue, or a memory cue at another memory cue's, with the same loop length. The lowest hot cue slot (A first) or the earliest memory cue is kept. include_memory_at_hot_cues also removes memory cues sitting on a hot cue. Without track_ids or query, checks the whole library. Show the plan, then apply_plan.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `track_ids` | list[string] or null |  | `null` |
+| `query` | TrackQuery or null |  | `null` |
+| `tolerance_ms` | integer |  | `10` |
+| `include_memory_at_hot_cues` | boolean |  | `false` |
+
+Returns `Plan`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "$defs": {
+    "SortSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "enum": [
+            "bpm",
+            "key",
+            "artist",
+            "title",
+            "added",
+            "rating",
+            "play_count",
+            "length"
+          ],
+          "title": "Key",
+          "type": "string"
+        },
+        "order": {
+          "default": "asc",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "title": "Order",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "SortSpec",
+      "type": "object"
+    },
+    "TrackQuery": {
+      "additionalProperties": false,
+      "description": "Search filters. Text matching ignores case and accents and matches substrings.",
+      "properties": {
+        "added_after": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive",
+          "title": "Added After"
+        },
+        "added_before": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive",
+          "title": "Added Before"
+        },
+        "album": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Album",
+          "type": "array"
+        },
+        "analysed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analysed"
+        },
+        "artist": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Artist",
+          "type": "array"
+        },
+        "bpm_include_half_double": {
+          "default": false,
+          "description": "Also match half and double the BPM range",
+          "title": "Bpm Include Half Double",
+          "type": "boolean"
+        },
+        "bpm_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm Max"
+        },
+        "bpm_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm Min"
+        },
+        "colours": {
+          "default": [],
+          "description": "Colour names, e.g. Red, Aqua",
+          "items": {
+            "type": "string"
+          },
+          "title": "Colours",
+          "type": "array"
+        },
+        "comment": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Comment",
+          "type": "array"
+        },
+        "compatible_with_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only keys that mix with this one (same, +/-1, relative)",
+          "title": "Compatible With Key"
+        },
+        "exclude_track_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude Track Ids",
+          "type": "array"
+        },
+        "formats": {
+          "default": [],
+          "items": {
+            "enum": [
+              "mp3",
+              "mp4",
+              "m4a",
+              "flac",
+              "wav",
+              "aiff",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+        },
+        "fuzzy_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ranked, typo-tolerant search over title, artist, album, genre, label and comment: best match first unless sort is set, with scores in the result. Use when exact text finds nothing or the spelling is uncertain. Plan tools refuse it: search first, then pass track_ids",
+          "title": "Fuzzy Text"
+        },
+        "genre": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Genre",
+          "type": "array"
+        },
+        "in_playlists": {
+          "default": [],
+          "description": "Playlist path \"Folder/Sub/Name\" or a unique playlist name",
+          "items": {
+            "type": "string"
+          },
+          "title": "In Playlists",
+          "type": "array"
+        },
+        "keys": {
+          "default": [],
+          "description": "Camelot (8A) or classic (Am, A minor, G#m, Abm) keys",
+          "items": {
+            "type": "string"
+          },
+          "title": "Keys",
+          "type": "array"
+        },
+        "label": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Label",
+          "type": "array"
+        },
+        "length_max_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Max S"
+        },
+        "length_min_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Min S"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "At most page_size (default 50)",
+          "title": "Limit"
+        },
+        "my_tags_all": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags All",
+          "type": "array"
+        },
+        "my_tags_any": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags Any",
+          "type": "array"
+        },
+        "my_tags_none": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "My Tags None",
+          "type": "array"
+        },
+        "not_in_any_playlist": {
+          "default": false,
+          "title": "Not In Any Playlist",
+          "type": "boolean"
+        },
+        "not_played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not played out on or after this date (no history session since)",
+          "title": "Not Played Since"
+        },
+        "offset": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "play_count_max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "0 means never played",
+          "title": "Play Count Max"
+        },
+        "play_count_min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Play Count Min"
+        },
+        "played_since": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Played out on or after this date (in a Rekordbox history session)",
+          "title": "Played Since"
+        },
+        "rating_max": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating Max"
+        },
+        "rating_min": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating Min"
+        },
+        "sort": {
+          "default": [],
+          "description": "Default: artist, then title",
+          "items": {
+            "$ref": "#/$defs/SortSpec"
+          },
+          "title": "Sort",
+          "type": "array"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Every word must appear in title, artist, album or comment",
+          "title": "Text"
+        },
+        "title": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Title",
+          "type": "array"
+        },
+        "track_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Track Ids",
+          "type": "array"
+        }
+      },
+      "title": "TrackQuery",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "include_memory_at_hot_cues": {
+      "default": false,
+      "title": "Include Memory At Hot Cues",
+      "type": "boolean"
+    },
+    "query": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrackQuery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "tolerance_ms": {
+      "default": 10,
+      "title": "Tolerance Ms",
+      "type": "integer"
+    },
+    "track_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Track Ids"
+    }
+  },
+  "title": "plan_remove_duplicate_cuesArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "Change": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "default": null,
+          "title": "Before"
+        },
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Id"
+        }
+      },
+      "required": [
+        "label",
+        "field"
+      ],
+      "title": "Change",
+      "type": "object"
+    },
+    "Skip": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Id"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "Skip",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A preview. Nothing is written until apply_plan(token) (D-08, FR-50, FR-51).",
+  "properties": {
+    "affected_count": {
+      "title": "Affected Count",
+      "type": "integer"
+    },
+    "backs_up_share_files": {
+      "title": "Backs Up Share Files",
+      "type": "boolean"
+    },
+    "changes": {
+      "items": {
+        "$ref": "#/$defs/Change"
+      },
+      "title": "Changes",
+      "type": "array"
+    },
+    "changes_total": {
+      "title": "Changes Total",
+      "type": "integer"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "track_edit",
+        "my_tags",
+        "playlist",
+        "relink",
+        "remove",
+        "import",
+        "convert",
+        "restore",
+        "cues",
+        "merge"
       ],
       "title": "Kind",
       "type": "string"
@@ -10860,7 +11827,9 @@ Output:
         "remove",
         "import",
         "convert",
-        "restore"
+        "restore",
+        "cues",
+        "merge"
       ],
       "title": "Kind",
       "type": "string"
@@ -11059,7 +12028,9 @@ Output:
         "remove",
         "import",
         "convert",
-        "restore"
+        "restore",
+        "cues",
+        "merge"
       ],
       "title": "Kind",
       "type": "string"
@@ -11754,7 +12725,9 @@ Output:
         "remove",
         "import",
         "convert",
-        "restore"
+        "restore",
+        "cues",
+        "merge"
       ],
       "title": "Kind",
       "type": "string"

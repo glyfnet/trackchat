@@ -60,8 +60,25 @@ class DuplicateGroup(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     key: str  # normalised "artist - title", or the shared path
-    reason: str  # same_name or same_file
+    reason: str  # same_file, same_name or same_audio (same length and file size)
     copies: list[DuplicateCopy]
+
+
+class DuplicateCue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cue_id: str
+    label: str  # "hot cue B" or "memory cue"
+    position: str  # m:ss.mmm
+    comment: str
+    same_as: str  # the cue kept, such as "hot cue A"
+
+
+class DuplicateCueTrack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    track: TrackSummary
+    remove: list[DuplicateCue]
 
 
 class UntaggedTrack(BaseModel):
@@ -86,4 +103,6 @@ class LibraryCheck(BaseModel):
     duplicates: list[DuplicateGroup] = []
     untagged: list[UntaggedTrack] = []
     untagged_by_reason: dict[str, int] = {}
+    duplicate_cues: list[DuplicateCueTrack] = []
+    duplicate_cue_count: int = 0  # cues to remove, across every track
     steps: list[str] = Field(default_factory=list, description=STEPS_DOC)

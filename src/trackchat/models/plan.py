@@ -10,7 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from trackchat.models.steps import STEPS_DOC
 
 PlanKind = Literal[
-    "track_edit", "my_tags", "playlist", "relink", "remove", "import", "convert", "restore"
+    "track_edit",
+    "my_tags",
+    "playlist",
+    "relink",
+    "remove",
+    "import",
+    "convert",
+    "restore",
+    "cues",
+    "merge",
 ]
 
 

@@ -69,6 +69,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-29 | **TrackChat never writes to a USB stick; Rekordbox does** (maintainer's decision 2026-12-09, T32, option A of three). `check_usb_ready` checks a folder of playlists for a stick (§9.11) and the `usb` skill builds that folder with ordinary playlist plans, then tells the user to sync the stick from Rekordbox. The plugin now carries ten skills. | A stick needs two reverse-engineered databases (`export.pdb` and the encrypted OneLibrary `exportLibrary.db`) plus per-track analysis files, and the CDJ-3000X reads only OneLibrary. No open-source writer has a player test of a new OneLibrary, a bad stick shows up at the gig, and Rekordbox 7.3 already keeps both libraries in step (survey, "USB sticks and Rekordbox sync"). Rejected: writing the stick. Reading the stick was first rejected, then chosen in D-30. |
 | D-30 | **Read the stick's `export.pdb` to compare it with the library** (maintainer's decision 2026-12-10, T33, option B). `device/pdb.py` is TrackChat's own read-only DeviceSQL reader, decoding only tracks, their lookup tables, playlists and entries (§6.5); `compare_usb` reports what a Rekordbox sync would change (§9.12). OneLibrary is not read: it is encrypted with a key whose derivation is disputed, and Rekordbox keeps both libraries in step. Nothing on a stick is opened for writing, and its SQLite files are never opened at all. | There was no maintained Python reader to pin: `rekordbox-pdb` isn't on PyPI, and pyrekordbox 0.4.4 has none. The format is well documented by the community and the reader is small, pure and checked against the maintainer's stick (survey). It adds no dependency. |
 | D-31 | **Downloads go zip → Apple Music → Rekordbox, as separate steps, tagged with the importer's stage name** (maintainer's decision 2026-12-10, T34). `inspect_zip` (read) then `extract_zip` put a downloaded zip's audio in a new folder; `add_to_apple_music` adds files to Music and returns where Music keeps them; `compare_apple_music` lists Music songs Rekordbox lacks; `plan_import` gains `my_tags` and `create_missing_in`, so one plan imports and tags. The stage name is a My Tag in an **Imported by** section (the maintainer chose My Tag over Comment). `extract_zip` and `add_to_apple_music` are not plans: they never touch the Rekordbox library, so they skip `apply_plan`'s backup and Rekordbox-closed check, but they need writes on like every change, and the skill asks first. Apple Music is reached with JXA through `osascript`; TrackChat downloads nothing (NFR-01). The plugin now carries eleven skills. | Users buy music as zips and keep Apple Music as their main library; Rekordbox shares its files (survey, "Apple Music": 2,627 of 2,669 Music audio tracks are the same files). Importing Music's copy keeps one file per song. Apple's iTunesLibrary framework needs a signed app, so JXA is the only dependency-free way to read Music. Single steps let the user stop after any of them. |
+| D-32 | **Duplicate cues are removed from both cue stores; duplicate tracks are merged, not just removed** (maintainer's decisions 2026-12-10, T35). `plan_remove_duplicate_cues` deletes `djmdCue` rows and rewrites the track's `contentCue` JSON and `rb_cue_count` in the same transaction (§9.15). Only same-type cues count by default: a memory cue on a hot cue is often deliberate (the maintainer's choice). `plan_merge_duplicates` moves playlists, My Tags, history, play counts and rating to the kept copy and commits, then RBE removes the copies (§9.16). `check_library` gains `duplicate_cues` and `same_audio` groups. | Rekordbox keeps every cue twice; changing one store would leave them disagreeing (survey, "Cues"). Removing a copy alone loses its playlist places, tags and history, so the old advice was "keep the copy that has them"; a merge keeps them whichever copy is better. The merge's two commits mean a failure in the RBE removal leaves the merge applied and the copies present; the backup taken first restores both. |
 | D-33 | **Slow tools report their steps twice: live as MCP progress notifications, and in the result's `steps` list** (maintainer's decision 2026-12-09, T36). Library code calls `progress.step("…")`; the recorder is a ContextVar that `tool_boundary` sets per call and `Runtime.run` carries into the library thread, so no function gains an argument. `tool_boundary` adds a hidden `mcp_context` keyword (a `Context`, left out of the input schema by the SDK) to reach the request. Notifications are sent only when the client gave a `progressToken`, and a failed send is ignored. The skills tell Claude to say what is about to happen before a slow tool and to relay `steps` afterwards. | The chat shows nothing while a tool runs, and a backup of a large library or the first Apple Music read can take a minute. Log notifications aren't shown in the chat, and whether the desktop app shows progress notifications is unconfirmed, so the `steps` list is what reliably reaches the user. |
 
 ## 3. Architecture
@@ -527,7 +528,7 @@ others are unchanged.
 | `list_my_tags` | R | FR-23 | – → tree of My Tag categories and tags, with counts | PRB `get_my_tag` |
 | `find_compatible_tracks` | R | FR-15 | `{track_id, bpm_tolerance_pct?, include_half_double?, extra: TrackQuery?}` → `{seed, bpm_range, keys, total, offset, tracks: [TrackSummary + key_relation, bpm_change_pct], warnings}`. Closest first (same key, then smallest BPM change) unless `extra.sort` is set. `extra` may not set BPM or key filters. A seed without a key matches on BPM only, with a warning; one without a BPM is `INVALID_INPUT` | `core/keys.py`, `core/ordering.py` + filter |
 | `get_library_stats` | R | FR-16 | `{scope: TrackQuery?}` → counts by genre (top 30, the rest as `(other)`), key, BPM bucket (5 BPM), format, rating; total length; never played; added in the last 30 days | `core/stats.py` |
-| `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, strict_duplicates?, offset, limit}` → `{checked_tracks, totals, missing_files, duplicates: [{key, reason: same_file\|same_name, copies}], untagged: [{track, missing}], untagged_by_reason}`. `offset`/`limit` page each list separately | `core/duplicates.py`, filesystem `stat` |
+| `check_library` | R | FR-40–42, FR-95, FR-96 | `{checks: [missing_files\|duplicates\|untagged\|duplicate_cues], scope?, strict_duplicates?, offset, limit, cue_tolerance_ms=10, include_memory_at_hot_cues=false}` → `{checked_tracks, totals, missing_files, duplicates: [{key, reason: same_file\|same_name\|same_audio, copies}], untagged: [{track, missing}], untagged_by_reason, duplicate_cues: [{track, remove: [{cue_id, label, position, comment, same_as}]}], duplicate_cue_count}`. `offset`/`limit` page each list separately | `core/duplicates.py`, filesystem `stat` |
 | `check_gig_ready` | R | FR-80 | `{playlist, older_players?, min_bitrate=320, offset, limit}` → `{playlist, track_count, total_length_s, bpm_range, ready, totals, issues: [{position, track, format, bitrate, sample_rate, problems, blocking}], options}` | `core/gig.py`, `reads.cue_counts`, filesystem `stat` |
 | `check_usb_ready` | R | FR-88 | `{playlist (folder or playlist), usb_capacity_gb?, older_players?, min_bitrate=320, offset, limit}` → `{root, playlist_count, playlists: [{path, track_count, ready, totals}] (≤200), track_count, total_bytes, total_length_s, capacity_bytes, fits, ready, totals, issues: [{track, format, bitrate, sample_rate, file_bytes, problems, blocking, playlists}], options}` | `core/usb.py` (§9.11), `reads.cue_counts`, filesystem `stat` |
 | `compare_usb` | R | FR-89 | `{stick?, playlist?, offset, limit}` → `{stick, has_onelibrary, compared: export.pdb, root, stick_track_count, stick_playlist_count, in_sync, totals, playlists (only those a sync would change; `totals.same` counts the rest): [{path, kind, stick_path, status: different\|missing_on_stick, to_add, to_remove, order_differs}], only_on_stick, tracks: [{problem: not_on_stick\|file_missing\|stale, track: {id, artist, title}, stick_path (file_missing only), fields: [{field, library, stick}], playlists (up to 3), playlist_count}]}` | `device/pdb.py` (§6.5), `core/usb_compare.py` (§9.12) |
@@ -553,6 +554,8 @@ IDs at plan time and lists those IDs in the plan.
 | `plan_relink` | FR-25 | `{track_ids\|query, match, replace, allow_missing=false, allow_mismatch=false}`. Skips are explained in warnings; relinking to a file whose size differs needs FFmpeg's `ffprobe` (`FFMPEG_MISSING`) | RBE `edit FolderPath` |
 | `plan_remove_tracks` | FR-43 | `{track_ids, delete_files=false}`. Each change shows the track's playlist and My Tag counts; `delete_files` sets `needs_file_delete_confirmation` and warns that backups don't hold audio | RBE `remove` |
 | `plan_import` | FR-44, FR-93 | `{paths, recurse=false, playlist?, my_tags?: [name], create_missing_in?: section}`. `my_tags` resolve like `plan_my_tags`'s and are added to each track the import creates, in the same apply: RBE commits the import, then the tag rows are added and committed (if tagging fails, the import stays; the backup undoes both). A folder needs `recurse=true`; the playlist is resolved like any other, then passed to RBE by name, so a name shared by two regular playlists is refused. Tags are read with mutagen (no FFmpeg) | RBE `import_tracks` |
+| `plan_remove_duplicate_cues` | FR-95 | `{track_ids?\|query?, tolerance_ms=10 (0–500), include_memory_at_hot_cues=false}`; neither means the whole library. One change per track: the cues removed and the cues kept. Kind `cues` | `writes_prb.remove_cues` (§9.15) |
+| `plan_merge_duplicates` | FR-97 | `{keep_track_id, remove_track_ids (1–20)}`. Changes for the kept track (playlists, My Tags, Rating, Play count, history) and one per copy removed. Kind `merge`; `share_files` of the copies are backed up | `writes_prb.merge_into`, then RBE `remove` (§9.16) |
 | `plan_convert` | FR-45 | `{track_ids\|query, format_out: aiff\|wav\|flac\|mp3, delete_originals: none\|lossless\|all}`. Only lossless sources convert (others skip as `unsupported_source_format`). `delete_originals` other than `none` sets `needs_file_delete_confirmation`. **Exception to the one-transaction rule:** RBE commits each file separately, so a failure leaves earlier files converted; the plan warns, and `WRITE_FAILED` says how many were done | RBE `convert` (needs FFmpeg; refuses to plan if FFmpeg is missing) |
 | `plan_restore` | FR-54 | `{backup_id}` | `safety/backup.py` |
 
@@ -697,6 +700,9 @@ the only one that writes the Rekordbox library.
   `'0'` or NULL, or `Analysed == 0`. Each finding says which of these
   apply, so "not analysed yet" (fixed in Rekordbox) is kept apart from
   "missing tags" (fixed with `plan_track_edit`).
+- **Same audio (FR-96):** tracks with the same `Length` (seconds) and
+  `FileSize` (bytes, both nonzero), reported as `same_audio` unless the set
+  is already inside a `same_file` or `same_name` group.
 
 ### 9.5 Gig readiness (`gig.py`, FR-80)
 
@@ -839,6 +845,35 @@ Matching a Music track to Rekordbox: a video is `video`, a track without a
 file is `no_file`, then the same file path (NFC, case-folded) is
 `same_file`, then the same normalised artist and non-empty title within
 2 s is `other_copy`, otherwise `not_in_rekordbox`.
+
+### 9.15 Duplicate cues (`cues.py`, FR-95, T35)
+
+Per track, cues are taken in keep order (hot before memory, then the
+lowest `Kind`, the earliest position, the ID). Each cue is a duplicate of
+the first kept cue within `tolerance_ms` of it that is the same type and
+the same shape (both points, or loops whose lengths differ by at most the
+tolerance); with `include_memory_at_hot_cues`, a memory cue also
+duplicates a kept hot cue. Otherwise it is kept. Writing deletes the
+`djmdCue` rows (Rekordbox deletes cue rows outright, with no USN) and, for
+the track's `contentCue` row, drops the matching entries from the `Cues`
+JSON, writes it back compact (`separators=(",", ":")`, which re-serialises
+every stored row byte for byte), and sets `rb_cue_count` and `updated_at`;
+a track left with no cues loses its `contentCue` row, as Rekordbox does. A
+cue that vanished since planning raises `PLAN_STALE`. Analysis-file cue
+tags (`PCOB`/`PCO2`) are not rewritten: Rekordbox reads cues from the
+database and rewrites the analysis cue tags on USB export (survey).
+
+### 9.16 Merging duplicates (`writes_prb.merge_into`, FR-97, T35)
+
+In one apply: for each regular playlist holding a copy, `replace_track`
+puts the kept track at the copy's position (or just removes the copy
+where the kept track is already there); the copies' My Tags the kept track
+lacks are added; `djmdSongHistory` rows move to the kept track; `Rating`
+becomes the highest and `DJPlayCount` the sum. That commits, then RBE
+`remove` (planned afresh, `delete_source=false`) removes the copies with
+their cues, analysis and artwork, which the backup holds (`share_files`).
+The copies' cues are not carried over: they are time-indexed to their own
+file. Smart playlists need nothing.
 
 ## 10. Safety model (`safety/`)
 
@@ -1112,6 +1147,7 @@ Every task ends with `make check` passing.
 | T30 | *Done 2026-12-09.* `fuzzy_text` (ranked, typo-tolerant search, refused by plans) and `list_values` (with `exact_spelling`); the find and clean-tags skills use them | FR-86, FR-87 |
 | T31 | *Done 2026-12-09.* `enable_writes` (native confirmation dialog), `disable_writes`, `trackchat writes on\|off`; status, doctor, `WRITES_DISABLED` and the edit, playlist and setup skills offer it | FR-03, D-28 |
 | T32 | *Done 2026-12-09.* USB readiness: `check_usb_ready` and the `usb` skill; research on stick formats in the survey | FR-88, D-29 |
+| T35 | *Done 2026-12-10.* `duplicate_cues` and `same_audio` in `check_library`, `plan_remove_duplicate_cues`, `plan_merge_duplicates`; the health-check skill uses them | FR-95–97, D-32 |
 | T34 | *Done 2026-12-10.* `inspect_zip`, `extract_zip`, `add_to_apple_music`, `compare_apple_music`, `plan_import` `my_tags`, `import_folder`, the `new-music` skill | FR-90–94, D-31 |
 | T33 | *Done 2026-12-10.* `compare_usb` with TrackChat's own `export.pdb` reader; `make fixture-usb` copies a stick's database files; the `usb` skill compares before syncing | FR-89, D-30 |
 | T36 | Progress: `progress.step`, `steps` in slow tools' results, MCP progress notifications, skills narrate | FR-98, D-33 |
@@ -1166,6 +1202,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-88 | D-29, §9.11, `check_usb_ready`, `usb` skill, T32 |
 | FR-89 | D-30, §6.5, §9.12, `compare_usb`, `usb` skill, T33 |
 | FR-90–94 | D-31, §8.5, §9.13, §9.14, `plan_import`, `new-music` skill, T34 |
+| FR-95–97 | D-32, §9.4, §9.15, §9.16, `check_library`, `plan_remove_duplicate_cues`, `plan_merge_duplicates`, health-check skill, T35 |
 | FR-98 | D-33, §8 "Progress", §11, T36 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
