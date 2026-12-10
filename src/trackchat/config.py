@@ -34,6 +34,8 @@ class Config(BaseModel):
     debug_log: bool = False
     #: Where extract_zip puts downloaded tracks; default ~/Music/TrackChat Imports.
     import_folder: str | None = None
+    #: The cue colour scheme used when a call doesn't name one (FR-107).
+    cue_colour_scheme: str = "mix_zones"
 
 
 @dataclass(frozen=True)

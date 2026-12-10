@@ -32,6 +32,7 @@ that token after the user agrees (spec §10).
 | [`inspect_zip`](#inspect_zip) | read-only |
 | [`list_backups`](#list_backups) | read-only |
 | [`list_changes`](#list_changes) | read-only |
+| [`list_cue_colour_schemes`](#list_cue_colour_schemes) | read-only |
 | [`list_history`](#list_history) | read-only |
 | [`list_my_tags`](#list_my_tags) | read-only |
 | [`list_playlists`](#list_playlists) | read-only |
@@ -6043,7 +6044,7 @@ Output:
 
 ## get_phrases
 
-A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bridge, Outro, with start time and length in bars), its cues, the cues plan_phrase_cues would add for cue_type, and pads_taken: hot cues it would put on pads that already hold another cue.
+A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bridge, Outro, with start time and length in bars), its cues, the cues plan_phrase_cues would add for cue_type, sections and colour_scheme, and pads_taken: hot cues it would put on pads that already hold another cue.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -6051,6 +6052,8 @@ A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bri
 | `bars_left` | list[integer] or null |  | `null` |
 | `intro_end` | boolean |  | `true` |
 | `cue_type` | "memory" \\| "hot" \\| "both" |  | `"memory"` |
+| `sections` | list["build" \\| "drop" \\| "breakdown" \\| "chorus"] or null |  | `null` |
+| `colour_scheme` | string or null |  | `null` |
 
 Returns `TrackPhrases`.
 
@@ -6076,6 +6079,18 @@ Input:
       "default": null,
       "title": "Bars Left"
     },
+    "colour_scheme": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Colour Scheme"
+    },
     "cue_type": {
       "default": "memory",
       "enum": [
@@ -6090,6 +6105,27 @@ Input:
       "default": true,
       "title": "Intro End",
       "type": "boolean"
+    },
+    "sections": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [
+              "build",
+              "drop",
+              "breakdown",
+              "chorus"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sections"
     },
     "track_id": {
       "title": "Track Id",
@@ -7186,6 +7222,136 @@ Output:
     "changes"
   ],
   "title": "ChangeList",
+  "type": "object"
+}
+```
+
+</details>
+
+## list_cue_colour_schemes
+
+The cue colour schemes, from well-known DJ conventions: each with its source and a Markdown table of point and colour (show the tables as they are and let the user pick one), and current, the scheme used when colour_scheme isn't given.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `bars_left` | list[integer] or null |  | `null` |
+
+Returns `ColourSchemes`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "bars_left": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Bars Left"
+    }
+  },
+  "title": "list_cue_colour_schemesArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "ColourScheme": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/SchemeRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "description",
+        "source",
+        "rows",
+        "table"
+      ],
+      "title": "ColourScheme",
+      "type": "object"
+    },
+    "SchemeRow": {
+      "additionalProperties": false,
+      "properties": {
+        "colour": {
+          "title": "Colour",
+          "type": "string"
+        },
+        "point": {
+          "title": "Point",
+          "type": "string"
+        }
+      },
+      "required": [
+        "point",
+        "colour"
+      ],
+      "title": "SchemeRow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "current": {
+      "title": "Current",
+      "type": "string"
+    },
+    "schemes": {
+      "items": {
+        "$ref": "#/$defs/ColourScheme"
+      },
+      "title": "Schemes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "current",
+    "schemes"
+  ],
+  "title": "ColourSchemes",
   "type": "object"
 }
 ```
@@ -10960,7 +11126,7 @@ Output:
 
 ## plan_phrase_cues
 
-Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless intro_end=false), Outro and bars_left bars before the end (default 32 and 16), as memory cues, hot cues (pads in time order from A) or both. Coloured: Intro green, Intro end aqua, 32 bars left orange, 16 bars left red, Outro purple (colours=false for none; uncoloured cues with these names get coloured too). Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on to replace them. Show the plan, then apply_plan.
+Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless intro_end=false), Outro, bars_left bars before the end (default 32 and 16) and the start of each section in sections (default drop, breakdown, chorus; also build; [] for none): Drop is a Chorus phrase of a high-mood (EDM) track, Chorus one of a mid or low-mood track, Breakdown a Down phrase, Build an Up phrase. As memory cues, hot cues (up to eight pads in time order from A, the most useful points first) or both. Coloured by colour_scheme (a name from list_cue_colour_schemes; default config cue_colour_scheme), or colours=false for none; uncoloured cues with these names get coloured too, and with recolour=true coloured ones are changed to the scheme. Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on to replace them. Show the plan, then apply_plan.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -10972,6 +11138,9 @@ Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless
 | `cue_type` | "memory" \\| "hot" \\| "both" |  | `"memory"` |
 | `colours` | boolean |  | `true` |
 | `replace_hot_cues_on` | list[string] or null |  | `null` |
+| `sections` | list["build" \\| "drop" \\| "breakdown" \\| "chorus"] or null |  | `null` |
+| `colour_scheme` | string or null |  | `null` |
+| `recolour` | boolean |  | `false` |
 
 Returns `Plan`.
 
@@ -11426,6 +11595,18 @@ Input:
       "default": null,
       "title": "Bars Left"
     },
+    "colour_scheme": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Colour Scheme"
+    },
     "colours": {
       "default": true,
       "title": "Colours",
@@ -11469,6 +11650,11 @@ Input:
       ],
       "default": null
     },
+    "recolour": {
+      "default": false,
+      "title": "Recolour",
+      "type": "boolean"
+    },
     "replace_hot_cues_on": {
       "anyOf": [
         {
@@ -11483,6 +11669,27 @@ Input:
       ],
       "default": null,
       "title": "Replace Hot Cues On"
+    },
+    "sections": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [
+              "build",
+              "drop",
+              "breakdown",
+              "chorus"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sections"
     },
     "track_ids": {
       "anyOf": [

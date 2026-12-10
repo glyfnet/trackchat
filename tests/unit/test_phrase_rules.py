@@ -7,13 +7,15 @@ from pathlib import Path
 
 import pytest
 
+from trackchat.core.cue_schemes import SCHEMES, colour_for, role_of, table
 from trackchat.core.phrase_cues import (
     NewCue,
     PhraseMark,
     assign_pads,
-    colour_for,
     frames,
+    pick_for_pads,
     plan_cues,
+    section_points,
 )
 from trackchat.library import anlz
 
@@ -124,7 +126,9 @@ def test_frames_match_rekordbox() -> None:
 
 
 def test_colour_scheme() -> None:
-    got = {c.comment: c.colour for c in plan_cues(MS, MARKS, 400)}
+    assert all(c.colour is None for c in plan_cues(MS, MARKS, 400))
+    mix = SCHEMES["mix_zones"]
+    got = {c.comment: c.colour for c in plan_cues(MS, MARKS, 400, scheme=mix)}
     assert got == {
         "Intro": "green",
         "Intro end": "aqua",
@@ -132,8 +136,74 @@ def test_colour_scheme() -> None:
         "16 bars left": "red",
         "Outro": "purple",
     }
-    assert colour_for("64 bars left", [64, 32, 16]) == "yellow"
-    assert colour_for("Chorus", [32, 16]) is None
+    assert colour_for("64 bars left", [64, 32, 16], mix) == "yellow"
+    assert colour_for("8 bars left", [32, 16], mix) == "red"  # nearer than any given
+    assert colour_for("Verse 1", [32, 16], mix) is None
+    assert colour_for("Drop 3", [32, 16], SCHEMES["energy"]) == "red"
+
+
+def test_every_scheme_is_complete() -> None:
+    for s in SCHEMES.values():
+        rows = s.rows([32, 16])
+        assert [p for p, _ in rows][-2:] == ["32 bars left", "16 bars left"]
+        assert all(
+            c in ("pink", "red", "orange", "yellow", "green", "aqua", "blue", "purple")
+            for _, c in rows
+        )
+        assert table(s, [32, 16]).count("\n") == len(rows) + 1
+    assert role_of("Breakdown 2") == "Breakdown" and role_of("Drops") is None
+
+
+EDM = [
+    PhraseMark(b, n)
+    for b, n in [
+        (1, "Intro"),
+        (33, "Up"),
+        (65, "Chorus"),
+        (97, "Chorus"),
+        (129, "Down"),
+        (161, "Up"),
+        (193, "Chorus"),
+        (257, "Outro"),
+    ]
+]
+
+
+def test_section_points() -> None:
+    all_sections = ["build", "drop", "breakdown", "chorus"]
+    assert section_points(EDM, "high", all_sections) == [
+        (33, "Build"),
+        (65, "Drop"),  # one run of Chorus phrases is one drop
+        (129, "Breakdown"),
+        (161, "Build 2"),
+        (193, "Drop 2"),
+    ]
+    assert section_points(EDM, "mid", ["chorus"]) == [(65, "Chorus"), (193, "Chorus 2")]
+    assert section_points(EDM, "high", ["chorus"]) == []
+    got = plan_cues(MS, EDM, 300, mood="high", sections=["drop"], bars_left=[])
+    assert [c.comment for c in got] == ["Intro", "Intro end", "Drop", "Drop 2", "Outro"]
+
+
+def test_pick_for_pads_keeps_the_useful_points() -> None:
+    names = [
+        "Intro",
+        "Intro end",
+        "Build",
+        "Drop",
+        "Breakdown",
+        "Build 2",
+        "Drop 2",
+        "Breakdown 2",
+        "Drop 3",
+        "Outro",
+        "32 bars left",
+        "16 bars left",
+    ]
+    pts = [NewCue(i * 1000, i * 2 + 1, n) for i, n in enumerate(names)]
+    got = [p.comment for p in pick_for_pads(pts)]
+    assert len(got) == 8 and got == sorted(got, key=names.index)  # time order
+    assert {"Intro", "Drop", "Outro", "Breakdown", "Intro end"} <= set(got)
+    assert "32 bars left" not in got
 
 
 def test_assign_pads_time_order_cover_and_conflicts() -> None:

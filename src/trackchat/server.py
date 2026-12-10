@@ -26,7 +26,7 @@ from trackchat.models.gig import GigReadiness
 from trackchat.models.health import LibraryCheck, LibraryStats
 from trackchat.models.history import HistoryList, HistoryTracks
 from trackchat.models.imports import MusicAddResult, MusicComparison, ZipContents, ZipExtracted
-from trackchat.models.phrases import TrackPhrases
+from trackchat.models.phrases import ColourSchemes, TrackPhrases
 from trackchat.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from trackchat.models.quality import QualityCheck
@@ -62,7 +62,7 @@ from trackchat.tools import (
 )
 from trackchat.tools import tracklist as tracklist_tool
 from trackchat.tools import upgrades as upgrades_tool
-from trackchat.tools.phrase_cues import CueType, RemoveType
+from trackchat.tools.phrase_cues import CueType, RemoveType, Section
 from trackchat.tools.status import library_status
 
 log = logging.getLogger("trackchat")
@@ -581,12 +581,31 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         bars_left: list[int] | None = None,
         intro_end: bool = True,
         cue_type: CueType = "memory",
+        sections: list[Section] | None = None,
+        colour_scheme: str | None = None,
     ) -> TrackPhrases:
         """A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse,
         Bridge, Outro, with start time and length in bars), its cues, the cues
-        plan_phrase_cues would add for cue_type, and pads_taken: hot cues it would put on
-        pads that already hold another cue."""
-        return await rt.run(phrase_cues.get_phrases, rt, track_id, bars_left, intro_end, cue_type)
+        plan_phrase_cues would add for cue_type, sections and colour_scheme, and
+        pads_taken: hot cues it would put on pads that already hold another cue."""
+        return await rt.run(
+            phrase_cues.get_phrases,
+            rt,
+            track_id,
+            bars_left,
+            intro_end,
+            cue_type,
+            sections,
+            colour_scheme,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def list_cue_colour_schemes(bars_left: list[int] | None = None) -> ColourSchemes:
+        """The cue colour schemes, from well-known DJ conventions: each with its source
+        and a Markdown table of point and colour (show the tables as they are and let the
+        user pick one), and current, the scheme used when colour_scheme isn't given."""
+        return await rt.run(phrase_cues.list_cue_colour_schemes, rt, bars_left)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
@@ -599,12 +618,20 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         cue_type: CueType = "memory",
         colours: bool = True,
         replace_hot_cues_on: list[str] | None = None,
+        sections: list[Section] | None = None,
+        colour_scheme: str | None = None,
+        recolour: bool = False,
     ) -> Plan:
         """Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless
-        intro_end=false), Outro and bars_left bars before the end (default 32 and 16), as
-        memory cues, hot cues (pads in time order from A) or both. Coloured: Intro green,
-        Intro end aqua, 32 bars left orange, 16 bars left red, Outro purple (colours=false
-        for none; uncoloured cues with these names get coloured too). Only tracks with at
+        intro_end=false), Outro, bars_left bars before the end (default 32 and 16) and the
+        start of each section in sections (default drop, breakdown, chorus; also build;
+        [] for none): Drop is a Chorus phrase of a high-mood (EDM) track, Chorus one of a
+        mid or low-mood track, Breakdown a Down phrase, Build an Up phrase. As memory cues,
+        hot cues (up to eight pads in time order from A, the most useful points first) or
+        both. Coloured by colour_scheme (a name from list_cue_colour_schemes; default
+        config cue_colour_scheme), or colours=false for none; uncoloured cues with these
+        names get coloured too, and with recolour=true coloured ones are changed to the
+        scheme. Only tracks with at
         most max_existing_cues cues (default 1; null: any); no tracks or query means the
         whole collection. A hot cue pad that holds another cue is skipped and listed in the
         warnings: ask the user track by track, then plan again with those track IDs in
@@ -620,6 +647,9 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             cue_type,
             colours,
             replace_hot_cues_on,
+            sections,
+            colour_scheme,
+            recolour,
         )
 
     @server.tool(annotations=READ_ONLY)

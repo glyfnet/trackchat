@@ -13,10 +13,16 @@ from pathlib import Path
 
 import pytest
 
+from trackchat.core.phrase_cues import HOT_CUE_COLOR
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.runtime import Runtime
 from trackchat.tools import safety
-from trackchat.tools.phrase_cues import get_phrases, plan_phrase_cues, plan_remove_cues
+from trackchat.tools.phrase_cues import (
+    get_phrases,
+    list_cue_colour_schemes,
+    plan_phrase_cues,
+    plan_remove_cues,
+)
 
 
 @pytest.fixture
@@ -118,12 +124,16 @@ def test_hot_cues_in_time_order_with_colours(rt: Runtime, library_dir: Path) -> 
     safety.apply_plan(rt, plan.token)
     after = _cues(library_dir, tid)
     new_hot = [c for c in after if c[0] != 0 and c not in before]
-    assert new_hot and all(c[3] == -1 and c[4] in {22, 14, 38, 42, 56, 32} for c in new_hot)
+    palette = set(HOT_CUE_COLOR.values())
+    assert new_hot and all(c[3] == -1 and c[4] in palette for c in new_hot)
+    assert len(new_hot) <= 8
     kinds = [c[0] for c in sorted(new_hot, key=lambda c: c[1])]
     assert kinds == sorted(kinds)  # later points on later pads
     names = {c[2]: c[4] for c in new_hot}
     if "Outro" in names:
         assert names["Outro"] == 56  # purple
+    if "Drop" in names:
+        assert names["Drop"] == 45  # pink in the default scheme
     again = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="hot")
     assert again.affected_count == 0
 
@@ -162,3 +172,34 @@ def test_remove_cues_by_comment(rt: Runtime, library_dir: Path) -> None:
     assert any(c[0] != 0 and c[2] == "Intro" for c in left) or not any(
         c[0] != 0 and c[2] == "Intro" for c in with_phrase
     )
+
+
+def test_sections_and_schemes(rt: Runtime, library_dir: Path) -> None:
+    schemes = list_cue_colour_schemes(rt)
+    assert schemes.current == "mix_zones" and len(schemes.schemes) >= 4
+    assert all(s.table.startswith("| Point | Colour |") for s in schemes.schemes)
+    with pytest.raises(PluginError):
+        plan_phrase_cues(rt, colour_scheme="nope")
+    tid = _phrased_track(rt)
+    plain = get_phrases(rt, tid, cue_type="memory", sections=[])
+    full = get_phrases(rt, tid, cue_type="memory", colour_scheme="energy")
+    assert {c.comment for c in plain.would_add} <= {c.comment for c in full.would_add}
+    for c in full.would_add:
+        if c.comment.startswith("Drop"):
+            assert c.colour == "red"
+        if c.comment == "Intro":
+            assert c.colour == "green"
+    plan = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="memory")
+    safety.apply_plan(rt, plan.token)
+    switch = plan_phrase_cues(
+        rt,
+        track_ids=[tid],
+        max_existing_cues=None,
+        cue_type="memory",
+        colour_scheme="sections",
+        recolour=True,
+    )
+    assert switch.affected_count == 1
+    assert any(a.startswith("colour memory cue Intro blue") for a in switch.changes[0].after)
+    safety.apply_plan(rt, switch.token)
+    _cues(library_dir, tid)  # both stores still agree

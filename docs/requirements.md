@@ -120,6 +120,8 @@ validation) is enforced by the server.
 | FR-104 | S | Add memory cues from the phrase analysis in one plan: the intro, the end of the intro, the outro and a chosen number of bars before the end, by default only on tracks with at most one cue, never changing hot cues or adding a cue next to an existing memory cue. | `djmdCue`, `contentCue` |
 | FR-105 | S | Add the phrase points as hot cues too (pads in time order from A), colour every phrase cue by one scheme on memory and hot cues alike, and replace hot cues on taken pads only on tracks the user names after seeing them. | `djmdCue` `ColorTableIndex`, `Color` |
 | FR-106 | S | Remove cues from named tracks in one plan, filtered by type, hot cue pad and comment, after the user has seen every cue to be removed. | `djmdCue`, `contentCue` |
+| FR-107 | S | Offer several cue colour schemes taken from well-known DJ conventions, each shown as a table of point and colour with its source, colour cues by the scheme the user picks (a config default when none is named), and recolour TrackChat's earlier cues to a newly chosen scheme on request. | `djmdCue` `ColorTableIndex`, `Color` |
+| FR-108 | S | Add cues at the start of each drop, breakdown, chorus and (on request) build-up from the phrase analysis, as memory or hot cues; with more points than eight pads, the hot cues go to the most useful points first. | ANLZ `PSSI`, `djmdCue` |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures
