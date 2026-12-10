@@ -108,6 +108,7 @@ Ask in your own words; Claude picks the right tools and skill.
 | gig-ready | "is my Friday set ready to export?", "will it play on old CDJs?" |
 | new-music | "import ~/Downloads/Album.zip into Apple Music and Rekordbox", "what's in Apple Music that isn't in Rekordbox?" |
 | usb | "get my Friday set and all my unplayed techno onto my USB for CDJ-3000s", "will it fit on a 64 GB stick?", "what's out of date on my stick?" |
+| shop | "which tracks should I re-buy in lossless?", "which artists should I check on Beatport for new music?", "I downloaded these, which are upgrades?" |
 | tracklist | "which of these tracks do I own?" (paste a tracklist) |
 | health-check | "what's wrong with my library?", "find duplicate tracks and merge them", "clean up duplicate cues", "which MP3s should I upgrade?" |
 | setup | "set up TrackChat", "why aren't the TrackChat tools working?" |

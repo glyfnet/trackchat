@@ -200,6 +200,15 @@ behaviour), and the pyrekordbox format docs (`docs/source/formats/db6.md`).
   (`DependencyMissingError` without FFmpeg). `import_tracks` reads tags
   with mutagen only, and resolves `playlist` by case-insensitive name
   among regular playlists, refusing a shared name.
+- `FolderPath` to a different file (T37, 2026-12-09, RBE 0.13.3
+  `_field_handlers.FolderPathField` and `_utils._sync_audio_columns`; the
+  integration test relinks a fixture MP3 to a WAV): a plain replace (no
+  `match`) sets the whole path, and `FileNameL`; `OrgFolderPath` follows
+  when it equalled the old path. From the ffprobe it rewrites `FileType`,
+  `SampleRate`, `BitDepth` (16 for MP3), `BitRate` (0 for FLAC),
+  `FileSize` and `Length` (whole seconds). The length gate is 1.0 s and
+  applies only when the track has `AnalysisDataPath` or a cue. ANLZ files
+  are not regenerated: only their path tag is rewritten (`post_commit`).
 
 ### Database values (DjmdContent and lookups)
 
