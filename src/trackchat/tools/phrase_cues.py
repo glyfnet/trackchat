@@ -101,10 +101,12 @@ def _trackchat_name(comment: str) -> bool:
     )
 
 
-def _target_colour(comment: str, bars: Sequence[int], scheme: cue_schemes.Scheme) -> str | None:
+def _target_colour(
+    comment: str, bars: Sequence[int], scheme: cue_schemes.Scheme, *, hot: bool = False
+) -> str | None:
     """The scheme's colour for an existing cue TrackChat named, or None."""
     own = cue_schemes.parse_bars_left(comment)
-    return cue_schemes.colour_for(comment, [*bars, *([own] if own else [])], scheme)
+    return cue_schemes.colour_for(comment, [*bars, *([own] if own else [])], scheme, hot=hot)
 
 
 def _colour_number(kind: int, colour: str | None) -> int | None:
@@ -151,14 +153,14 @@ def _track_cues(
     marks = _marks(a)
 
     def points(memory_ms: Sequence[int], *, hot: bool = False) -> list[NewCue]:
-        # Hot cues have no Intro end or countdown, so those can't crowd out a section.
         found = phrase_cues.plan_cues(
             beat_ms,
             marks,
             a.structure.end_beat if a.structure else 0,
             memory_ms,
-            bars_left=() if hot else bars,
-            intro_end=intro_end and not hot,
+            bars_left=bars,
+            intro_end=intro_end,
+            hot=hot,
             mood=a.structure.mood if a.structure else None,
             sections=sections,
             scheme=scheme,
@@ -196,7 +198,7 @@ def _track_cues(
         for c in existing:
             if c.id in gone or c.is_loop or (c.coloured and not recolour):
                 continue
-            colour = _target_colour(c.comment, bars, scheme)
+            colour = _target_colour(c.comment, bars, scheme, hot=c.is_hot)
             if colour is not None and colour != _colour_name(c):
                 out.recolour.append((c, colour))
     out.add.sort(key=lambda kc: (kc[1].ms, kc[0]))
@@ -552,7 +554,12 @@ def plan_remove_cues(
             return False
         if kinds is not None and c.kind not in kinds:
             return False
-        return want_comments is None or c.comment.strip().casefold() in want_comments
+        if want_comments is None:
+            return True
+        # A shared name ("Drop / Intro end") matches either of its parts (D-40).
+        whole = c.comment.strip()
+        parts = {whole, *(part.strip() for part in cue_schemes.split_name(whole) if part)}
+        return any(part.casefold() in want_comments for part in parts)
 
     by_track: dict[str, list[core_cues.Cue]] = {}
     for c in cue_rows(lib.db(), ids):

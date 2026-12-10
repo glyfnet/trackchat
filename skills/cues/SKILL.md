@@ -17,6 +17,13 @@ cues**, **hot cues** or **both**, at:
   phrases), **Chorus** (Chorus phrases of a vocal, mid or low-mood track)
   and **Build** (Up phrases); several phrases in a row get one cue. Repeats
   are numbered: "Drop 2". Every cue is on the first beat of a bar.
+- one spot, one name: when a section starts exactly on the Intro end or a
+  countdown point (the track goes straight from the intro into the drop,
+  or the last breakdown is 32 bars out), both cues there are named for
+  both, "Drop / Intro end" or "Breakdown / 32 bars left". The hot cue
+  takes the section's colour, the memory cue the mix point's. Explain
+  this if the user asks why a drop sits on the intro end: Rekordbox's
+  phrase analysis puts the section there.
 
 **Memory cues get every point. Hot cues only go where a DJ jumps to**
 (D-39), never the Intro end or the countdown, on a fixed bank so the same
@@ -114,7 +121,8 @@ Only when the user asks. `plan_remove_cues` needs `track_ids` or a
 `query`; filter with `cue_type` (`hot`, `memory`, `any`), `pads` (A to H)
 and `comments` (exact names, for example `["Intro", "Intro end",
 "Outro", "32 bars left", "16 bars left", "Drop", "Drop 2", "Breakdown"]`
-for the phrase cues). Show
+for the phrase cues). A name matches shared names too: "Intro end" also
+removes "Drop / Intro end". Show
 every cue listed, ask, then `apply_plan`.
 
 ## Notes

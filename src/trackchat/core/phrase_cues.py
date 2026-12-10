@@ -35,7 +35,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from trackchat.core.cue_schemes import Scheme, bars_left_name, colour_for, role_of
+from trackchat.core.cue_schemes import (
+    SEP,
+    Scheme,
+    bars_left_name,
+    colour_for,
+    parse_bars_left,
+    role_of,
+)
 
 #: Two cues closer than this many beats are one cue.
 MIN_GAP_BEATS = 2
@@ -246,9 +253,13 @@ def plan_cues(
     mood: str | None = None,
     sections: Sequence[str] = (),
     scheme: Scheme | None = None,
+    hot: bool = False,
 ) -> list[NewCue]:
     """The cues to add, in time order, coloured by `scheme` (None: uncoloured).
-    Mix points come before sections, so a section on a mix point is left out."""
+
+    A section on the Intro end or a countdown point shares its name ("Drop /
+    Intro end"); a section on another point (Intro, Outro) is left out. With
+    `hot`, only HOT_ROLES points are returned (no plain Intro end or countdown)."""
     if not beat_ms or not phrases:
         return []
     last = len(beat_ms)
@@ -264,7 +275,24 @@ def plan_cues(
         wanted.append((phrases[o].beat, "Outro"))
     for bars in sorted(set(bars_left), reverse=True):
         wanted.append((end - bars * BEATS_PER_BAR, bars_left_name(bars)))
-    wanted += section_points(phrases, mood, sections)
+    for beat, name in section_points(phrases, mood, sections):
+        # A section on the Intro end or a countdown point shares it: one spot,
+        # one name on both cue types, "Drop / Intro end" (D-40).
+        shared = next(
+            (
+                i
+                for i, (b, n) in enumerate(wanted)
+                if abs(b - beat) < MIN_GAP_BEATS
+                and (n == "Intro end" or parse_bars_left(n) is not None)
+            ),
+            None,
+        )
+        if shared is None:
+            wanted.append((beat, name))
+        else:
+            wanted[shared] = (beat, f"{name}{SEP}{wanted[shared][1]}")
+    if hot:  # only places to jump to (D-39)
+        wanted = [(b, n) for b, n in wanted if role_of(n) in HOT_ROLES]
 
     taken = [nearest_beat(beat_ms, ms) for ms in memory_cue_ms]
     out: list[NewCue] = []
@@ -274,7 +302,7 @@ def plan_cues(
         if any(abs(beat - b) < MIN_GAP_BEATS for b in taken):
             continue
         taken.append(beat)
-        colour = None if scheme is None else colour_for(comment, bars_left, scheme)
+        colour = None if scheme is None else colour_for(comment, bars_left, scheme, hot=hot)
         out.append(NewCue(beat_ms[beat - 1], beat, comment, colour))
     out.sort(key=lambda c: c.ms)
     return out

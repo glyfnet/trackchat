@@ -124,6 +124,7 @@ validation) is enforced by the server.
 | FR-108 | S | Add cues at the start of each drop, breakdown, chorus and (on request) build-up from the phrase analysis, as memory or hot cues; with more points than eight pads, the hot cues go to the most useful points first. | ANLZ `PSSI`, `djmdCue` |
 | FR-109 | M | Write to the library only after the user approves the plan in a window outside the chat that shows the plan's summary, its counts of items added, changed and removed (removals marked), and its first changes; Cancel, no answer or no window writes nothing. | plugin, native dialog |
 | FR-110 | S | Put phrase hot cues only on places to jump to (intro, drops, choruses, breakdowns, builds, outro), one per run of phrases, on a fixed pad layout (intro, first drop, last breakdown and outro always on the same pads), with memory cues for every point; on request, move TrackChat's earlier hot cues to that layout without touching the user's own. | `djmdCue` |
+| FR-111 | S | Where a section starts on the same beat as the intro end or a countdown point, name the cues there for both (for example "Drop / Intro end") on memory and hot cues alike, so one spot never carries two different names. | `djmdCue` |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures
