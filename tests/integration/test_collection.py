@@ -183,3 +183,73 @@ def test_import_folder_needs_recurse(rt: Runtime, tmp_path: Path) -> None:
     with pytest.raises(PluginError) as e:
         plan_import(rt, [str(tmp_path / "nope.wav")])
     assert e.value.code is ErrorCode.NOT_FOUND
+
+
+def test_import_tags_new_tracks_with_my_tags(rt: Runtime, tmp_path: Path) -> None:
+    """FR-93: the importer's stage name as a My Tag, created with its section."""
+    first = wav(tmp_path / "in" / "stage-1.wav")
+    p = plan_import(rt, [str(first)], my_tags=["DJ Test"], create_missing_in="Imported by")
+    assert "tagged DJ Test" in p.summary
+    assert any("New section 'Imported by'" in w for w in p.warnings)
+    assert p.changes[0].after == "imported, My Tags: DJ Test"
+    safety.apply_plan(rt, p.token)
+    idx = index(rt)
+    new = next(t for t in idx.by_id.values() if t.path.endswith("stage-1.wav"))
+    assert new.my_tags == ("DJ Test",)
+
+    # The second import finds the tag that now exists; the old track isn't re-tagged.
+    second = wav(tmp_path / "in" / "stage-2.wav")
+    p2 = plan_import(rt, [str(first), str(second)], my_tags=["Imported by/DJ Test"])
+    assert p2.affected_count == 1
+    assert not any(w.startswith(("New section", "New My Tag")) for w in p2.warnings)
+    safety.apply_plan(rt, p2.token)
+    idx = index(rt)
+    tagged = sorted(t.path.rsplit("/", 1)[-1] for t in idx.by_id.values() if "DJ Test" in t.my_tags)
+    assert tagged == ["stage-1.wav", "stage-2.wav"]
+    with pytest.raises(PluginError):
+        plan_import(rt, [str(second)], my_tags=["Nobody"])
+
+
+def test_compare_apple_music(rt: Runtime, monkeypatch: pytest.MonkeyPatch) -> None:
+    """FR-92 against the fixture library, with the Music app faked."""
+    from trackchat.imports import apple_music as am
+    from trackchat.tools.imports import compare_apple_music
+
+    idx = index(rt)
+    some = next(t for t in idx.by_id.values() if t.path)
+    library = [
+        am.MusicTrack(
+            "S", some.title, some.artist, "", some.length_s, "MPEG audio file", some.path, None
+        ),
+        am.MusicTrack(
+            "N1",
+            "New One",
+            "Nobody",
+            "",
+            200,
+            "MPEG audio file",
+            "/m/n1.mp3",
+            "2026-12-01T00:00:00Z",
+        ),
+        am.MusicTrack(
+            "N2",
+            "New Two",
+            "Nobody",
+            "Alb",
+            200,
+            "AIFF audio file",
+            "/m/n2.aif",
+            "2026-12-05T00:00:00Z",
+        ),
+        am.MusicTrack("V", "Clip", "Nobody", "", 200, "MPEG-4 video file", "/m/v.mp4", None),
+    ]
+    monkeypatch.setattr(am, "read_library", lambda: library)
+    r = compare_apple_music(rt)
+    assert r.music_tracks == 4 and r.totals["same_file"] == 1 and r.totals["video"] == 1
+    assert [t.music_id for t in r.tracks] == ["N2", "N1"]  # newest first
+    assert r.import_paths == ["/m/n2.aif", "/m/n1.mp3"]
+    assert [t.music_id for t in compare_apple_music(rt, added_since="2026-12-03").tracks] == ["N2"]
+    assert [t.music_id for t in compare_apple_music(rt, contains="alb").tracks] == ["N2"]
+    assert compare_apple_music(rt, offset=1, limit=1).tracks[0].music_id == "N1"
+    with pytest.raises(PluginError):
+        compare_apple_music(rt, offset=-1)

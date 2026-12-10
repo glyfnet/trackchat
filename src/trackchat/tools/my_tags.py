@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from trackchat.core.track import normalise
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.library import writes_prb
@@ -40,6 +42,57 @@ def _resolve(name: str, tags: list[MyTagRow], sections: dict[str, MyTagRow]) -> 
     return hits[0] if hits else None
 
 
+@dataclass(frozen=True)
+class TagAdds:
+    """My Tags to add, resolved: existing IDs, or "new:<name>" refs for new tags."""
+
+    refs: list[tuple[str, str]]  # (ref, display name)
+    new_tags: list[str]
+    section_id: str | None  # existing section for new tags
+    new_section: str | None  # section to create for new tags
+    warnings: list[str]
+
+
+def resolve_adds(
+    names: list[str],
+    tags: list[MyTagRow],
+    sections: dict[str, MyTagRow],
+    create_missing_in: str | None,
+) -> TagAdds:
+    """Resolve tag names to add; unknown ones are created in `create_missing_in`."""
+    known = ", ".join(sorted({t.name for t in tags})[:40])
+    refs: list[tuple[str, str]] = []
+    new_tags: list[str] = []
+    for name in names:
+        tag = _resolve(name, tags, sections)
+        if tag is not None:
+            refs.append((tag.id, tag.name))
+        elif create_missing_in is not None and create_missing_in.strip():
+            new_tags.append(name.strip())
+            refs.append((f"new:{name.strip()}", name.strip()))
+        else:
+            raise PluginError(
+                ErrorCode.INVALID_INPUT,
+                f"unknown My Tag {name!r}. Known tags: {known}. "
+                "Pass create_missing_in with a section name to create it",
+            )
+    section_id: str | None = None
+    new_section: str | None = None
+    warnings: list[str] = []
+    if new_tags:
+        assert create_missing_in is not None
+        match = [s for s in sections.values() if normalise(s.name) == normalise(create_missing_in)]
+        if match:
+            section_id = match[0].id
+            warnings.append(f"New My Tag(s) in {match[0].name}: {', '.join(new_tags)}")
+        else:
+            new_section = create_missing_in.strip()
+            warnings.append(
+                f"New section {new_section!r} with new My Tag(s): {', '.join(new_tags)}"
+            )
+    return TagAdds(refs, new_tags, section_id, new_section, warnings)
+
+
 def plan_my_tags(
     rt: Runtime,
     add: list[str] | None = None,
@@ -62,22 +115,9 @@ def plan_my_tags(
     sections = {r.id: r for r in rows if r.is_section}
     tags = [r for r in rows if not r.is_section]
     known = ", ".join(sorted({t.name for t in tags})[:40])
-
-    add_refs: list[tuple[str, str]] = []  # (ref, display name)
-    new_tags: list[str] = []
-    for name in add:
-        tag = _resolve(name, tags, sections)
-        if tag is not None:
-            add_refs.append((tag.id, tag.name))
-        elif create_missing_in is not None:
-            new_tags.append(name.strip())
-            add_refs.append((f"new:{name.strip()}", name.strip()))
-        else:
-            raise PluginError(
-                ErrorCode.INVALID_INPUT,
-                f"unknown My Tag {name!r}. Known tags: {known}. "
-                "Pass create_missing_in with a section name to create it",
-            )
+    adds_ = resolve_adds(add, tags, sections, create_missing_in)
+    add_refs = adds_.refs
+    new_tags = adds_.new_tags
     remove_refs: list[tuple[str, str]] = []
     for name in remove:
         tag = _resolve(name, tags, sections)
@@ -85,21 +125,8 @@ def plan_my_tags(
             raise PluginError(ErrorCode.INVALID_INPUT, f"unknown My Tag {name!r}. Known: {known}")
         remove_refs.append((tag.id, tag.name))
 
-    section_id: str | None = None
-    new_section: str | None = None
-    warnings: list[str] = []
-    if new_tags:
-        assert create_missing_in is not None
-        match = [s for s in sections.values() if normalise(s.name) == normalise(create_missing_in)]
-        if match:
-            section_id = match[0].id
-            warnings.append(f"New My Tag(s) in {match[0].name}: {', '.join(new_tags)}")
-        else:
-            new_section = create_missing_in.strip()
-            warnings.append(
-                f"New section {new_section!r} with new My Tag(s): {', '.join(new_tags)}"
-            )
-
+    section_id, new_section = adds_.section_id, adds_.new_section
+    warnings: list[str] = list(adds_.warnings)
     current = song_tags(db, ids)
     names = {t.id: t.name for t in tags}
     adds: dict[str, list[str]] = {}

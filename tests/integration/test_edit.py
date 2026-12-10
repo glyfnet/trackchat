@@ -177,8 +177,14 @@ def test_plan_and_apply_over_mcp(rt: Runtime, ids: list[str]) -> None:
     assert tools["plan_track_edit"].annotations.read_only_hint is True
     assert tools["apply_plan"].annotations.destructive_hint is True
     writers = {n for n, t in tools.items() if not t.annotations.read_only_hint}
-    # apply_plan is the only tool that writes the library; the other two change only
-    # writes_enabled in config.toml (D-28).
-    assert writers == {"apply_plan", "enable_writes", "disable_writes"}
+    # apply_plan is the only tool that writes the library; two change only
+    # writes_enabled in config.toml (D-28), and two add files outside it (D-31).
+    assert writers == {
+        "apply_plan",
+        "enable_writes",
+        "disable_writes",
+        "extract_zip",
+        "add_to_apple_music",
+    }
     destructive = {n for n, t in tools.items() if t.annotations.destructive_hint}
     assert destructive == {"apply_plan"}
