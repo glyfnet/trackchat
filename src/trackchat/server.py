@@ -34,6 +34,7 @@ from trackchat.models.values import ValueList
 from trackchat.models.writes import WritesResult
 from trackchat.runtime import Runtime
 from trackchat.tools import (
+    cleanup,
     collection,
     edit,
     export,
@@ -216,19 +217,35 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
     async def check_library(
-        checks: list[Literal["missing_files", "duplicates", "untagged"]] | None = None,
+        checks: list[Literal["missing_files", "duplicates", "untagged", "duplicate_cues"]]
+        | None = None,
         scope: TrackQuery | None = None,
         strict_duplicates: bool = False,
         offset: int = 0,
         limit: int | None = None,
+        cue_tolerance_ms: int = 10,
+        include_memory_at_hot_cues: bool = False,
     ) -> LibraryCheck:
         """Find problems: missing_files (the audio file isn't on disk), duplicates (same
-        file, or same artist and title; "(Original Mix)" and "(Extended Mix)" are ignored
-        unless strict_duplicates) and untagged (no artist, genre, BPM or key, or not
-        analysed). Default: all three. totals gives the full counts; offset and limit
-        page each list separately. scope narrows it with search_tracks filters."""
+        file; same artist and title, where "(Original Mix)" and "(Extended Mix)" are
+        ignored unless strict_duplicates; or same_audio: the same length and file size
+        under different tags), untagged (no artist, genre, BPM or key, or not analysed)
+        and duplicate_cues (two hot cues, or two memory cues, within cue_tolerance_ms of
+        each other with the same loop length; include_memory_at_hot_cues also counts a
+        memory cue on a hot cue). Default: all four. totals gives the full counts;
+        offset and limit page each list separately. scope narrows it with search_tracks
+        filters. Fix duplicates with plan_merge_duplicates, cues with
+        plan_remove_duplicate_cues."""
         return await rt.run(
-            health.check_library, rt, checks, scope, strict_duplicates, offset, limit
+            health.check_library,
+            rt,
+            checks,
+            scope,
+            strict_duplicates,
+            offset,
+            limit,
+            cue_tolerance_ms,
+            include_memory_at_hot_cues,
         )
 
     @server.tool(annotations=READ_ONLY)
@@ -554,6 +571,40 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         tracks with no local file are counted but not listed. added_since: an ISO date
         (YYYY-MM-DD); contains: text in artist, title or album. Opens the Music app."""
         return await rt.run(imports.compare_apple_music, rt, added_since, contains, offset, limit)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_remove_duplicate_cues(
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        tolerance_ms: int = 10,
+        include_memory_at_hot_cues: bool = False,
+    ) -> Plan:
+        """Preview removing duplicate cue points: a hot cue at the same position (within
+        tolerance_ms) as another hot cue, or a memory cue at another memory cue's, with
+        the same loop length. The lowest hot cue slot (A first) or the earliest memory
+        cue is kept. include_memory_at_hot_cues also removes memory cues sitting on a hot
+        cue. Without track_ids or query, checks the whole library. Show the plan, then
+        apply_plan."""
+        return await rt.run(
+            cleanup.plan_remove_duplicate_cues,
+            rt,
+            track_ids,
+            query,
+            tolerance_ms,
+            include_memory_at_hot_cues,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_merge_duplicates(keep_track_id: str, remove_track_ids: list[str]) -> Plan:
+        """Preview merging duplicate copies of a track into the one to keep: the kept
+        track takes each copy's place in regular playlists, gains their My Tags, play
+        history and play counts, and the highest rating; then the copies are removed
+        from the collection (their files stay on disk). Find groups with check_library
+        (duplicates) and let the user choose which copy to keep. Show the plan, then
+        apply_plan."""
+        return await rt.run(cleanup.plan_merge_duplicates, rt, keep_track_id, remove_track_ids)
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary

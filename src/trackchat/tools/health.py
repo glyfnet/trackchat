@@ -7,17 +7,21 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
+from trackchat.core import cues as core_cues
 from trackchat.core import filter as core_filter
 from trackchat.core import stats
-from trackchat.core.duplicates import duplicate_groups, untagged_reasons
+from trackchat.core.duplicates import audio_groups, duplicate_groups, untagged_reasons
 from trackchat.core.keys import all_keys
 from trackchat.core.track import IndexedTrack
 from trackchat.errors import ErrorCode, PluginError
+from trackchat.library import reads
 from trackchat.library.index import LibraryIndex
 from trackchat.library.session import Library
 from trackchat.models.health import (
     Bucket,
     DuplicateCopy,
+    DuplicateCue,
+    DuplicateCueTrack,
     DuplicateGroup,
     LibraryCheck,
     LibraryStats,
@@ -28,8 +32,8 @@ from trackchat.models.query import TrackQuery
 from trackchat.runtime import Runtime
 from trackchat.tools.search import _check_tags, _echo, resolve, summary
 
-Check = Literal["missing_files", "duplicates", "untagged"]
-ALL_CHECKS: tuple[Check, ...] = ("missing_files", "duplicates", "untagged")
+Check = Literal["missing_files", "duplicates", "untagged", "duplicate_cues"]
+ALL_CHECKS: tuple[Check, ...] = ("missing_files", "duplicates", "untagged", "duplicate_cues")
 TOP_GENRES = 30
 
 
@@ -69,6 +73,8 @@ def check_library(
     strict_duplicates: bool = False,
     offset: int = 0,
     limit: int | None = None,
+    cue_tolerance_ms: int = core_cues.DEFAULT_TOLERANCE_MS,
+    include_memory_at_hot_cues: bool = False,
 ) -> LibraryCheck:
     state = rt.load_config()
     lib = rt.library(state)
@@ -88,6 +94,7 @@ def check_library(
         ]
     if "duplicates" in wanted:
         groups = duplicate_groups(tracks, strict_duplicates)
+        groups += audio_groups(tracks, reads.file_sizes(lib.db()), groups)
         result.totals["duplicates"] = len(groups)
         result.duplicates = [
             DuplicateGroup(key=g.key, reason=g.reason, copies=[_copy(t) for t in g.tracks])
@@ -100,7 +107,47 @@ def check_library(
         result.untagged = [
             UntaggedTrack(track=summary(t), missing=list(r)) for t, r in found[offset:end]
         ]
+    if "duplicate_cues" in wanted:
+        dups = find_cue_duplicates(lib, tracks, cue_tolerance_ms, include_memory_at_hot_cues)
+        result.totals["duplicate_cues"] = len(dups)
+        result.duplicate_cue_count = sum(len(d) for _, d in dups)
+        result.duplicate_cues = [
+            DuplicateCueTrack(
+                track=summary(t),
+                remove=[
+                    DuplicateCue(
+                        cue_id=d.remove.id,
+                        label=d.remove.label,
+                        position=core_cues.position(d.remove.in_ms),
+                        comment=d.remove.comment,
+                        same_as=d.keep.label,
+                    )
+                    for d in found
+                ],
+            )
+            for t, found in dups[offset:end]
+        ]
     return result
+
+
+def find_cue_duplicates(
+    lib: Library,
+    tracks: list[IndexedTrack],
+    tolerance_ms: int,
+    include_memory_at_hot_cues: bool,
+) -> list[tuple[IndexedTrack, list[core_cues.Duplicate]]]:
+    """Tracks with duplicate cues, by artist and title (FR-95)."""
+    if not 0 <= tolerance_ms <= core_cues.MAX_TOLERANCE_MS:
+        raise PluginError(
+            ErrorCode.INVALID_INPUT,
+            f"cue_tolerance_ms is 0 to {core_cues.MAX_TOLERANCE_MS}",
+        )
+    by_id = {t.id: t for t in tracks}
+    found = core_cues.find_duplicates(
+        reads.cue_rows(lib.db(), list(by_id)), tolerance_ms, include_memory_at_hot_cues
+    )
+    out = [(by_id[tid], d) for tid, d in found.items()]
+    return sorted(out, key=lambda x: (x[0].artist.casefold(), x[0].title.casefold()))
 
 
 def _scope_echo(scope: TrackQuery | None) -> dict[str, object]:
