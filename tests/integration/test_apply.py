@@ -19,6 +19,7 @@ from trackchat.errors import ErrorCode, PluginError
 from trackchat.library import processes
 from trackchat.models.plan import Change
 from trackchat.runtime import Runtime
+from trackchat.safety import approval
 from trackchat.safety.plans import Outcome
 from trackchat.tools import safety
 
@@ -193,3 +194,26 @@ def test_agent_warning(rt: Runtime, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(processes, "agent_running", lambda: True)
     result = safety.apply_plan(rt, make(rt))
     assert any("rekordboxAgent" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize("answer", ["no", "timeout", "unavailable"])
+def test_nothing_is_written_without_the_users_click(
+    rt: Runtime, library_dir: Path, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    """D-38: apply_plan writes only after the user clicks Apply in the TrackChat window."""
+    shown: list[list[str]] = []
+
+    def ask(stored: Any) -> str:
+        shown.append(approval.preview_lines(stored))
+        return answer
+
+    monkeypatch.setattr(safety, "approve", ask)
+    token = make(rt)
+    with pytest.raises(PluginError) as err:
+        safety.apply_plan(rt, token)
+    assert err.value.code is ErrorCode.CONFIRMATION_REQUIRED
+    assert playlist_count(library_dir) == 0
+    assert safety.list_backups(rt).backups == []  # asked before the backup
+    assert shown and any(NAME in line for line in shown[0])
+    monkeypatch.setattr(safety, "approve", lambda stored: "yes")
+    assert safety.apply_plan(rt, token).applied == 1  # the plan is still there to approve

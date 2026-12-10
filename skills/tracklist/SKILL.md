@@ -20,6 +20,15 @@ in one line what happens next (for example "Backing up the library, then
 writing the change"). Results carry `steps`, what the tool did in order:
 relay them briefly, the backup included, instead of only the final count.
 
+Approval window (FR-109): `apply_plan` opens a TrackChat window on the
+user's computer showing the plan's counts (removals in capitals) and its
+first changes, and writes only when they click **Apply**. Show the full
+plan in the chat first, and show it again whenever its scope changes:
+the window is the last check, not the preview. Before calling it, say
+"A TrackChat window will open: check it and click Apply". Cancel or no
+answer fails with `CONFIRMATION_REQUIRED`: nothing was written; don't
+call `apply_plan` again unless the user asks.
+
 ## Steps
 
 1. If this is the first library call in the conversation, call
