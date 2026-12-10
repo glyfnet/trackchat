@@ -1,6 +1,7 @@
 """`apply_plan`, `plan_restore`, `list_backups`, `list_changes` (spec §8.4, §10, FR-50 to FR-56).
 
-`apply_plan` is the only code path that writes to the library.
+`apply_plan` is the only code path that writes to the library, and it writes
+only after the user clicks Apply in a window outside the chat (FR-109, D-38).
 """
 
 from __future__ import annotations
@@ -10,7 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from trackchat import dialogs
 from trackchat.config import ConfigState
+from trackchat.dialogs import Answer
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.library import processes
 from trackchat.library.session import Library
@@ -27,11 +30,23 @@ from trackchat.models.plan import (
 )
 from trackchat.progress import step
 from trackchat.runtime import Runtime
-from trackchat.safety import backup, changelog
+from trackchat.safety import approval, backup, changelog
 from trackchat.safety.lock import plugin_lock
 from trackchat.safety.plans import Engine, Outcome, StoredPlan, make_plan, new_token, now
 
 log = logging.getLogger(__name__)
+
+#: Asks the user to approve a stored plan (tests replace it).
+approve: Callable[[StoredPlan], Answer] = approval.ask
+
+NOT_APPROVED = {
+    "no": "The user chose Cancel in the TrackChat window, so nothing was changed. Don't apply "
+    "it again unless they ask; plan again if they want something different.",
+    "timeout": "Nobody answered the TrackChat window within {s} seconds, so nothing was "
+    "changed. Ask the user to look for the window, then call apply_plan again if they want.",
+    "unavailable": "This computer can't show TrackChat's approval window, so nothing was "
+    "changed: every change needs the user's click there (D-38).",
+}
 
 AGENT_WARNING = (
     "rekordboxAgent (Rekordbox's background sync agent) is running. It is not known whether "
@@ -151,6 +166,14 @@ def apply_plan(
         )
     _check_confirmations(plan, confirm_count, confirm_delete_files)  # 5 (FR-55, FR-43)
     step("Checked: writes are on, Rekordbox is closed, the library is unchanged since the plan")
+    step("Waiting for the user to approve the change in the TrackChat window")
+    answer = approve(stored)  # 5a (FR-109, D-38)
+    if answer != "yes":
+        raise PluginError(
+            ErrorCode.CONFIRMATION_REQUIRED,
+            NOT_APPROVED[answer].format(s=dialogs.TIMEOUT_S),
+        )
+    step("The user approved it in the TrackChat window")
     warnings = list(plan.warnings)
     if processes.agent_running():
         warnings.append(AGENT_WARNING)  # D-22

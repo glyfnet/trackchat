@@ -191,7 +191,7 @@ Output:
 
 ## apply_plan
 
-Write a previewed plan to the library. Only call this after showing the plan to the user and getting their go-ahead. Takes a backup first. confirm_count must equal the plan's affected_count when needs_count_confirmation is true; pass it only when the user stated or clearly agreed to that number.
+Write a previewed plan to the library. Only call this after showing the plan to the user and getting their go-ahead. It opens a TrackChat window on the user's computer with the plan's counts and first changes, and writes only when they click Apply there; tell them to look for it. Cancel or no answer fails with CONFIRMATION_REQUIRED and nothing is written. Takes a backup first. confirm_count must equal the plan's affected_count when needs_count_confirmation is true; pass it only when the user stated or clearly agreed to that number.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |

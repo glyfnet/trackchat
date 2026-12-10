@@ -13,82 +13,30 @@ from __future__ import annotations
 import subprocess
 import sys
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any
 
 from trackchat.config import set_writes_enabled
+from trackchat.dialogs import TIMEOUT_S, Answer, Runner, confirm
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.models.writes import WritesResult
 from trackchat.runtime import Runtime
 
-Answer = Literal["yes", "no", "timeout", "unavailable"]
-#: Seconds the dialog waits; below the desktop app's tool-call timeout.
-TIMEOUT_S = 45
-TITLE = "TrackChat"
+__all__ = ["TIMEOUT_S", "Answer", "ask_user", "disable_writes", "enable_writes"]
+
 PROMPT_LINES = (
     "Claude is asking to turn on changes to your Rekordbox library.",
     "",
-    "Each change is still shown to you as a preview to approve, and the library is "
-    "backed up before every write. You can turn this off again at any time.",
+    "Each change is still shown to you to approve in a TrackChat window, and the "
+    "library is backed up before every write. You can turn this off again at any time.",
     "",
     "Allow TrackChat to change your library?",
 )
 YES = "Turn on writes"
 
-Runner = Callable[..., "subprocess.CompletedProcess[str]"]
-
-
-def _mac(run: Runner) -> Answer:
-    text = " & linefeed & ".join(f'"{line}"' for line in PROMPT_LINES)
-    script = (
-        f'display dialog ({text}) with title "{TITLE}" '
-        f'buttons {{"Cancel", "{YES}"}} default button "Cancel" cancel button "Cancel" '
-        f"with icon caution giving up after {TIMEOUT_S}"
-    )
-    done = run(
-        ["osascript", "-e", "activate", "-e", script],
-        capture_output=True,
-        text=True,
-        timeout=TIMEOUT_S + 15,
-        check=False,
-    )
-    if done.returncode != 0:  # Cancel is AppleScript error -128
-        return "no"
-    if "gave up:true" in done.stdout:
-        return "timeout"
-    return "yes" if f"button returned:{YES}" in done.stdout else "no"
-
-
-def _windows(run: Runner) -> Answer:
-    text = "`n".join(PROMPT_LINES).replace('"', "'")
-    # 4 = Yes/No, 48 = warning icon, 256 = No is the default, 4096 = on top of other windows.
-    script = (
-        "$w = New-Object -ComObject WScript.Shell; "
-        f'$r = $w.Popup("{text}", {TIMEOUT_S}, "{TITLE}", 4 + 48 + 256 + 4096); '
-        "Write-Output $r"
-    )
-    done = run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True,
-        text=True,
-        timeout=TIMEOUT_S + 15,
-        check=False,
-    )
-    code = done.stdout.strip()
-    return {"6": "yes", "-1": "timeout"}.get(code, "no")  # type: ignore[return-value]
-
 
 def ask_user(platform: str = sys.platform, run: Runner = subprocess.run) -> Answer:
     """Ask the user, in a dialog outside the chat, whether to turn writes on."""
-    try:
-        if platform == "darwin":
-            return _mac(run)
-        if platform == "win32":
-            return _windows(run)
-    except FileNotFoundError:
-        return "unavailable"
-    except subprocess.TimeoutExpired:
-        return "timeout"
-    return "unavailable"
+    return confirm(PROMPT_LINES, YES, platform=platform, run=run)
 
 
 def _set(rt: Runtime, on: bool) -> str:

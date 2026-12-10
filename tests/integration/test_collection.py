@@ -110,9 +110,11 @@ def test_remove_backs_up_share_files_and_restores(rt: Runtime, library_dir: Path
     finally:
         progress.stop(token)
     assert row(library_dir, "SELECT ID FROM djmdContent WHERE ID = ?", tid) == (tid,)
-    # FR-98: checks, backup, restore, logged: in that order.
+    # FR-98: checks, the user's approval (D-38), backup, restore, logged: in that order.
     assert [s.split(" ")[0] for s in recorder.steps] == [
         "Checked:",
+        "Waiting",
+        "The",
         "Backing",
         "Backup",
         "Restoring",

@@ -89,7 +89,9 @@ FILES = ToolAnnotations(
 
 INSTRUCTIONS = (
     "Tools for a local Rekordbox library. Every change is two steps: a plan_* tool returns "
-    "a preview and a token, the user confirms, then apply_plan(token) writes it. "
+    "a preview and a token, the user confirms, then apply_plan(token) writes it after the "
+    "user clicks Apply in a TrackChat window outside the chat. Show the whole plan, and show "
+    "it again whenever its scope changes, before apply_plan. "
     "Errors carry a stable code such as REKORDBOX_RUNNING or WRITES_DISABLED. "
     "These tools read the library themselves: never ask the user for folder or file "
     "access to Rekordbox, and never open or copy its database (master.db) directly. "
@@ -851,7 +853,10 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         token: str, confirm_count: int | None = None, confirm_delete_files: bool = False
     ) -> ApplyResult:
         """Write a previewed plan to the library. Only call this after showing the plan to
-        the user and getting their go-ahead. Takes a backup first. confirm_count must equal
+        the user and getting their go-ahead. It opens a TrackChat window on the user's
+        computer with the plan's counts and first changes, and writes only when they click
+        Apply there; tell them to look for it. Cancel or no answer fails with
+        CONFIRMATION_REQUIRED and nothing is written. Takes a backup first. confirm_count must equal
         the plan's affected_count when needs_count_confirmation is true; pass it only when
         the user stated or clearly agreed to that number."""
         return await rt.run(safety.apply_plan, rt, token, confirm_count, confirm_delete_files)
