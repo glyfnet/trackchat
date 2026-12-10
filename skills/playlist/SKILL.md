@@ -16,6 +16,11 @@ Tools: `get_library_status`, `list_playlists`, `get_playlist_tracks`,
 If these tools aren't available in this chat, don't ask for folder or file
 access to Rekordbox: follow the `setup` skill instead.
 
+Narrate slow work (FR-98): before `apply_plan` or another slow tool, say
+in one line what happens next (for example "Backing up the library, then
+writing the change"). Results carry `steps`, what the tool did in order:
+relay them briefly, the backup included, instead of only the final count.
+
 ## Steps
 
 1. **Check the library.** Call `get_library_status` once per conversation.

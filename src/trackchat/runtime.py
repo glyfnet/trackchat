@@ -8,6 +8,7 @@ session across threads.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import functools
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -56,9 +57,15 @@ class Runtime:
         return self._library
 
     async def run(self, fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
-        """Run a synchronous library function on the library thread."""
+        """Run a synchronous library function on the library thread.
+
+        The caller's context goes with it, so `progress.step` reaches the
+        recorder of the tool call that asked (D-33).
+        """
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._executor, functools.partial(fn, *args, **kwargs))
+        call = functools.partial(fn, *args, **kwargs)
+        ctx = contextvars.copy_context()
+        return await loop.run_in_executor(self._executor, functools.partial(ctx.run, call))
 
     def close(self) -> None:
         if self._library is not None:

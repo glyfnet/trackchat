@@ -29,6 +29,7 @@ from trackchat.models.health import (
     UntaggedTrack,
 )
 from trackchat.models.query import TrackQuery
+from trackchat.progress import step
 from trackchat.runtime import Runtime
 from trackchat.tools.search import _check_tags, _echo, resolve, summary
 
@@ -87,7 +88,9 @@ def check_library(
     end = offset + page
     result = LibraryCheck(checked_tracks=len(tracks), totals={}, offset=offset, limit=page)
     if "missing_files" in wanted:
+        step(f"Looking for the audio file of each of {len(tracks)} tracks")
         missing = [t for t in tracks if _missing(t)]
+        step(f"{len(missing)} file(s) missing")
         result.totals["missing_files"] = len(missing)
         result.missing_files = [
             MissingFile(track=summary(t), path=t.path) for t in missing[offset:end]
@@ -95,6 +98,7 @@ def check_library(
     if "duplicates" in wanted:
         groups = duplicate_groups(tracks, strict_duplicates)
         groups += audio_groups(tracks, reads.file_sizes(lib.db()), groups)
+        step(f"Compared tracks for duplicates: {len(groups)} group(s)")
         result.totals["duplicates"] = len(groups)
         result.duplicates = [
             DuplicateGroup(key=g.key, reason=g.reason, copies=[_copy(t) for t in g.tracks])
@@ -102,6 +106,7 @@ def check_library(
         ]
     if "untagged" in wanted:
         found = [(t, r) for t in tracks if (r := untagged_reasons(t))]
+        step(f"Checked tags: {len(found)} track(s) missing some")
         result.totals["untagged"] = len(found)
         result.untagged_by_reason = dict(Counter(x for _, r in found for x in r).most_common())
         result.untagged = [
@@ -111,6 +116,8 @@ def check_library(
         dups = find_cue_duplicates(lib, tracks, cue_tolerance_ms, include_memory_at_hot_cues)
         result.totals["duplicate_cues"] = len(dups)
         result.duplicate_cue_count = sum(len(d) for _, d in dups)
+        n = result.duplicate_cue_count
+        step(f"Checked cue points: {n} duplicate(s) on {len(dups)} track(s)")
         result.duplicate_cues = [
             DuplicateCueTrack(
                 track=summary(t),

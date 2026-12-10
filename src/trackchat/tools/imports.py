@@ -25,6 +25,7 @@ from trackchat.models.imports import (
     ZipEntry,
     ZipExtracted,
 )
+from trackchat.progress import human_size, step
 from trackchat.runtime import Runtime
 
 MAX_ENTRIES = 200
@@ -45,6 +46,11 @@ def _need_writes(state: ConfigState) -> None:
             f"writes are off{why}. Ask the user whether to turn them on: enable_writes asks "
             "them in a dialog on their computer, or they can run `trackchat writes on`",
         )
+
+
+def _read_music() -> list[apple_music.MusicTrack]:
+    step("Reading the Apple Music library (the first read after Music starts can take a minute)")
+    return apple_music.read_library()
 
 
 def _zip(path: str) -> Path:
@@ -84,11 +90,19 @@ def extract_zip(rt: Runtime, path: str) -> ZipExtracted:
     folder = zips.target_folder(import_folder(state), p)
     try:
         items = zips.members(p)
+        audio = [m for m in items if m.kind == "audio"]
+        step(
+            f"Extracting {len(audio)} audio files ({human_size(sum(m.size for m in audio))}) "
+            f"from {p.name} into {folder}"
+        )
         written = zips.extract_audio(p, folder)
     except zips.ZipProblem as exc:
         raise PluginError(ErrorCode.INVALID_INPUT, str(exc)) from exc
     except OSError as exc:
         raise PluginError(ErrorCode.WRITE_FAILED, f"extracting to {folder} failed: {exc}") from exc
+    skipped = len(items) - len(written)
+    left = f"; left {skipped} other files in the zip" if skipped else ""
+    step(f"Extracted {len(written)} files{left}")
     return ZipExtracted(
         folder=str(folder),
         files=[str(w) for w in written],
@@ -104,7 +118,8 @@ def add_to_apple_music(rt: Runtime, paths: list[str]) -> MusicAddResult:
     if len(paths) > MAX_ADD:
         raise PluginError(ErrorCode.INVALID_INPUT, f"at most {MAX_ADD} files per call")
     files = [str(Path(x).expanduser()) for x in dict.fromkeys(paths)]
-    known = {fold(t.path): t.path for t in apple_music.read_library() if t.path}
+    known = {fold(t.path): t.path for t in _read_music() if t.path}
+    step(f"Apple Music has {len(known)} song files; checking which of the {len(files)} are new")
 
     results: dict[str, MusicAdd] = {}
     to_add: list[str] = []
@@ -125,6 +140,8 @@ def add_to_apple_music(rt: Runtime, paths: list[str]) -> MusicAddResult:
             )
         else:
             to_add.append(f)
+    if to_add:
+        step(f"Adding {len(to_add)} files to Apple Music; Music copies each into its media folder")
     for a in apple_music.add_files(to_add):
         results[a.path] = MusicAdd(
             path=a.path,
@@ -133,6 +150,9 @@ def add_to_apple_music(rt: Runtime, paths: list[str]) -> MusicAddResult:
             error=a.error,
         )
     rows = [results[f] for f in files if f in results]
+    if to_add:
+        ok = sum(r.status == "added" for r in rows)
+        step(f"Apple Music added {ok} of {len(to_add)}")
     return MusicAddResult(
         added=sum(r.status == "added" for r in rows),
         already_in_music=sum(r.status == "already_in_music" for r in rows),
@@ -154,7 +174,8 @@ def compare_apple_music(
     idx = lib.index()
     if offset < 0:
         raise PluginError(ErrorCode.INVALID_INPUT, "offset must be 0 or more")
-    music = apple_music.read_library()
+    music = _read_music()
+    step(f"Read {len(music)} Apple Music tracks; matching them to {len(idx.by_id)} in Rekordbox")
     matched = apple_match.match(music, idx.by_id.values())
     totals: Counter[str] = Counter(m.status for m in matched)
     missing = [m.track for m in matched if m.status == "not_in_rekordbox"]

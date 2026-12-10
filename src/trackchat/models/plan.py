@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from trackchat.models.steps import STEPS_DOC
 
 PlanKind = Literal[
     "track_edit",
@@ -67,6 +69,7 @@ class ApplyResult(BaseModel):
     backup_id: str
     change_id: str
     warnings: list[str]
+    steps: list[str] = Field(default_factory=list, description=STEPS_DOC)
 
 
 class BackupInfo(BaseModel):

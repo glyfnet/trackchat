@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from trackchat.core.track import Format
+from trackchat.models.steps import STEPS_DOC
 from trackchat.models.track import TrackSummary
 
 
@@ -104,3 +105,4 @@ class LibraryCheck(BaseModel):
     untagged_by_reason: dict[str, int] = {}
     duplicate_cues: list[DuplicateCueTrack] = []
     duplicate_cue_count: int = 0  # cues to remove, across every track
+    steps: list[str] = Field(default_factory=list, description=STEPS_DOC)

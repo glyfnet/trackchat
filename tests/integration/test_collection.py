@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from trackchat import progress
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.library.index import LibraryIndex
 from trackchat.runtime import Runtime
@@ -102,8 +103,22 @@ def test_remove_backs_up_share_files_and_restores(rt: Runtime, library_dir: Path
     assert len(meta["share_files"]) == len(share)
 
     back = safety.plan_restore(rt, result.backup_id)
-    safety.apply_plan(rt, back.token, confirm_count=back.affected_count)
+    recorder = progress.Progress()
+    token = progress.start(recorder)
+    try:
+        safety.apply_plan(rt, back.token, confirm_count=back.affected_count)
+    finally:
+        progress.stop(token)
     assert row(library_dir, "SELECT ID FROM djmdContent WHERE ID = ?", tid) == (tid,)
+    # FR-98: checks, backup, restore, logged: in that order.
+    assert [s.split(" ")[0] for s in recorder.steps] == [
+        "Checked:",
+        "Backing",
+        "Backup",
+        "Restoring",
+        "Restored;",
+        "Logged",
+    ]
     assert all(f.read_bytes() for f in share)
 
 
