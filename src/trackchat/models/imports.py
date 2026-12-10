@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from trackchat.models.steps import STEPS_DOC
 
 
 class ZipEntry(BaseModel):
@@ -31,6 +33,7 @@ class ZipExtracted(BaseModel):
     folder: str
     files: list[str]  # absolute paths of the extracted audio files
     not_extracted: int  # other and unsafe entries
+    steps: list[str] = Field(default_factory=list, description=STEPS_DOC)
 
 
 class MusicAdd(BaseModel):
@@ -51,6 +54,7 @@ class MusicAddResult(BaseModel):
     files: list[MusicAdd]
     #: music_path of every added or already-present file, ready for plan_import.
     import_paths: list[str]
+    steps: list[str] = Field(default_factory=list, description=STEPS_DOC)
 
 
 class MusicTrackInfo(BaseModel):
@@ -78,3 +82,4 @@ class MusicComparison(BaseModel):
     tracks: list[MusicTrackInfo]  # not in Rekordbox, newest first
     #: Paths of this page's tracks, ready for plan_import.
     import_paths: list[str]
+    steps: list[str] = Field(default_factory=list, description=STEPS_DOC)

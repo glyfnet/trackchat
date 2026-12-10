@@ -3,18 +3,21 @@
 Stdout belongs to the MCP stdio transport (D-12); nothing here prints.
 """
 
+import asyncio
 import functools
+import inspect
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Literal, ParamSpec, TypeVar
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
-from trackchat import __version__
+from trackchat import __version__, progress
 from trackchat.core.values import ValueField, ValueSort
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.models.export import PlaylistExport
@@ -82,7 +85,9 @@ INSTRUCTIONS = (
     "a preview and a token, the user confirms, then apply_plan(token) writes it. "
     "Errors carry a stable code such as REKORDBOX_RUNNING or WRITES_DISABLED. "
     "These tools read the library themselves: never ask the user for folder or file "
-    "access to Rekordbox, and never open or copy its database (master.db) directly."
+    "access to Rekordbox, and never open or copy its database (master.db) directly. "
+    "Slow tools return steps, what they did in order: before one, say what comes next; "
+    "after, tell the user the steps briefly."
 )
 
 
@@ -100,18 +105,40 @@ def compact_result(model: BaseModel) -> CallToolResult:
     )
 
 
+#: The keyword the SDK fills with the request's Context; hidden from the input schema.
+CONTEXT_ARG = "mcp_context"
+
+
+def _sender(ctx: Context | None) -> progress.Sender | None:
+    if ctx is None:
+        return None
+
+    async def send(count: int, message: str) -> None:
+        await ctx.report_progress(count, None, message)
+
+    return send
+
+
 def tool_boundary(fn: Callable[P, Awaitable[M]]) -> Callable[P, Awaitable[CallToolResult]]:
     """Map every exception to a coded ToolError (D-20, NFR-13) and compact the result.
 
     Without this, the SDK shows the model only "Error executing tool <name>".
     `functools.wraps` keeps the original signature, so the SDK still derives
-    the input and output schemas from `fn`.
+    the input and output schemas from `fn`. One extra keyword, CONTEXT_ARG,
+    asks the SDK for the request Context: each call gets a progress recorder
+    whose steps go out as progress notifications and into the result's
+    `steps` field when the model has one (D-33).
     """
 
     @functools.wraps(fn)
     async def wrapper(*args: P.args, **kwargs: P.kwargs) -> CallToolResult:
+        ctx = kwargs.pop(CONTEXT_ARG, None)
+        recorder = progress.Progress(
+            _sender(ctx if isinstance(ctx, Context) else None), asyncio.get_running_loop()
+        )
+        token = progress.start(recorder)
         try:
-            return compact_result(await fn(*args, **kwargs))
+            model = await fn(*args, **kwargs)
         except PluginError as exc:
             log.info("tool %s failed: %s", fn.__name__, exc.code)
             raise ToolError(exc.as_text()) from exc
@@ -121,7 +148,19 @@ def tool_boundary(fn: Callable[P, Awaitable[M]]) -> Callable[P, Awaitable[CallTo
             log.exception("tool %s crashed", fn.__name__)
             internal = PluginError(ErrorCode.INTERNAL, f"{type(exc).__name__}: {exc}")
             raise ToolError(internal.as_text()) from exc
+        finally:
+            progress.stop(token)
+            await recorder.flush()
+        if recorder.steps and "steps" in type(model).model_fields:
+            model = model.model_copy(update={"steps": recorder.steps})
+        return compact_result(model)
 
+    sig = inspect.signature(fn)
+    extra = inspect.Parameter(
+        CONTEXT_ARG, inspect.Parameter.KEYWORD_ONLY, default=None, annotation=Context | None
+    )
+    wrapper.__signature__ = sig.replace(parameters=[*sig.parameters.values(), extra])  # type: ignore[attr-defined]
+    wrapper.__annotations__ = {**fn.__annotations__, CONTEXT_ARG: Context | None}
     return wrapper
 
 

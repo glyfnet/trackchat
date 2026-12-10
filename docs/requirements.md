@@ -108,6 +108,7 @@ validation) is enforced by the server.
 | FR-92 | S | List Apple Music songs that aren't in the Rekordbox collection, matched by file and then by artist, title and length, leaving out videos and tracks with no local file. | Music app via `osascript` (JXA), index |
 | FR-93 | S | Tag the tracks an import adds with My Tags in the same plan, so imports can carry the importer's stage name (by convention a My Tag in an "Imported by" section). | RBE `import_tracks`, PRB `DjmdSongMyTag` |
 | FR-94 | S | A `new-music` skill: from a zip or from Apple Music to the Rekordbox collection, tagged with the importer's stage name, each step shown before it runs. | plugin |
+| FR-98 | S | Slow tools say what they are doing, step by step, in plain words: each step goes to the client as it happens where the client shows progress, and every step is returned with the result so Claude can tell the user what was done (checks, backup, write, log). | MCP progress notifications |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures

@@ -69,6 +69,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-29 | **TrackChat never writes to a USB stick; Rekordbox does** (maintainer's decision 2026-12-09, T32, option A of three). `check_usb_ready` checks a folder of playlists for a stick (§9.11) and the `usb` skill builds that folder with ordinary playlist plans, then tells the user to sync the stick from Rekordbox. The plugin now carries ten skills. | A stick needs two reverse-engineered databases (`export.pdb` and the encrypted OneLibrary `exportLibrary.db`) plus per-track analysis files, and the CDJ-3000X reads only OneLibrary. No open-source writer has a player test of a new OneLibrary, a bad stick shows up at the gig, and Rekordbox 7.3 already keeps both libraries in step (survey, "USB sticks and Rekordbox sync"). Rejected: writing the stick. Reading the stick was first rejected, then chosen in D-30. |
 | D-30 | **Read the stick's `export.pdb` to compare it with the library** (maintainer's decision 2026-12-10, T33, option B). `device/pdb.py` is TrackChat's own read-only DeviceSQL reader, decoding only tracks, their lookup tables, playlists and entries (§6.5); `compare_usb` reports what a Rekordbox sync would change (§9.12). OneLibrary is not read: it is encrypted with a key whose derivation is disputed, and Rekordbox keeps both libraries in step. Nothing on a stick is opened for writing, and its SQLite files are never opened at all. | There was no maintained Python reader to pin: `rekordbox-pdb` isn't on PyPI, and pyrekordbox 0.4.4 has none. The format is well documented by the community and the reader is small, pure and checked against the maintainer's stick (survey). It adds no dependency. |
 | D-31 | **Downloads go zip → Apple Music → Rekordbox, as separate steps, tagged with the importer's stage name** (maintainer's decision 2026-12-10, T34). `inspect_zip` (read) then `extract_zip` put a downloaded zip's audio in a new folder; `add_to_apple_music` adds files to Music and returns where Music keeps them; `compare_apple_music` lists Music songs Rekordbox lacks; `plan_import` gains `my_tags` and `create_missing_in`, so one plan imports and tags. The stage name is a My Tag in an **Imported by** section (the maintainer chose My Tag over Comment). `extract_zip` and `add_to_apple_music` are not plans: they never touch the Rekordbox library, so they skip `apply_plan`'s backup and Rekordbox-closed check, but they need writes on like every change, and the skill asks first. Apple Music is reached with JXA through `osascript`; TrackChat downloads nothing (NFR-01). The plugin now carries eleven skills. | Users buy music as zips and keep Apple Music as their main library; Rekordbox shares its files (survey, "Apple Music": 2,627 of 2,669 Music audio tracks are the same files). Importing Music's copy keeps one file per song. Apple's iTunesLibrary framework needs a signed app, so JXA is the only dependency-free way to read Music. Single steps let the user stop after any of them. |
+| D-33 | **Slow tools report their steps twice: live as MCP progress notifications, and in the result's `steps` list** (maintainer's decision 2026-12-09, T36). Library code calls `progress.step("…")`; the recorder is a ContextVar that `tool_boundary` sets per call and `Runtime.run` carries into the library thread, so no function gains an argument. `tool_boundary` adds a hidden `mcp_context` keyword (a `Context`, left out of the input schema by the SDK) to reach the request. Notifications are sent only when the client gave a `progressToken`, and a failed send is ignored. The skills tell Claude to say what is about to happen before a slow tool and to relay `steps` afterwards. | The chat shows nothing while a tool runs, and a backup of a large library or the first Apple Music read can take a minute. Log notifications aren't shown in the chat, and whether the desktop app shows progress notifications is unconfirmed, so the `steps` list is what reliably reaches the user. |
 
 ## 3. Architecture
 
@@ -502,6 +503,17 @@ that were set. Responses that could grow
 (`check_library`, `list_playlists`, `get_library_stats`) are paged or
 depth-limited too.
 
+**Progress (FR-98, D-33):** `apply_plan`, `extract_zip`,
+`add_to_apple_music`, `compare_apple_music`, `compare_usb` and
+`check_library` call `progress.step(message)` at each stage. Each step is
+logged to stderr, sent as a `notifications/progress` (count so far, no
+total, the message) when the call carried a `progressToken`, and returned in
+the result's `steps` list. `apply_plan`'s steps are: the checks passed; the
+backup (files and size); the backup saved; old backups pruned (if any);
+writing (the plan summary) or restoring; what was written; the change ID
+and how to undo it. A result model opts in by having a `steps` field;
+others are unchanged.
+
 ### 8.1 Status and search
 
 | Tool | R/P | FR | Input → Output | Backed by |
@@ -928,7 +940,9 @@ skill being followed (requirements §1.7).
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
-The shared skill text says: always show the plan before applying; never
+The shared skill text says: before a slow tool (`apply_plan`, the zip
+and Apple Music tools, `compare_usb`), say in one line what it is about
+to do; afterwards, relay its `steps` briefly (FR-98); always show the plan before applying; never
 pass `confirm_count` without the user stating the number or clearly
 agreeing to it; if `WRITES_DISABLED` or `REKORDBOX_RUNNING` comes back,
 explain how to fix it and stop.
@@ -1100,6 +1114,7 @@ Every task ends with `make check` passing.
 | T32 | *Done 2026-12-09.* USB readiness: `check_usb_ready` and the `usb` skill; research on stick formats in the survey | FR-88, D-29 |
 | T34 | *Done 2026-12-10.* `inspect_zip`, `extract_zip`, `add_to_apple_music`, `compare_apple_music`, `plan_import` `my_tags`, `import_folder`, the `new-music` skill | FR-90–94, D-31 |
 | T33 | *Done 2026-12-10.* `compare_usb` with TrackChat's own `export.pdb` reader; `make fixture-usb` copies a stick's database files; the `usb` skill compares before syncing | FR-89, D-30 |
+| T36 | Progress: `progress.step`, `steps` in slow tools' results, MCP progress notifications, skills narrate | FR-98, D-33 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -1151,6 +1166,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-88 | D-29, §9.11, `check_usb_ready`, `usb` skill, T32 |
 | FR-89 | D-30, §6.5, §9.12, `compare_usb`, `usb` skill, T33 |
 | FR-90–94 | D-31, §8.5, §9.13, §9.14, `plan_import`, `new-music` skill, T34 |
+| FR-98 | D-33, §8 "Progress", §11, T36 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |

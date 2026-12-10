@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from trackchat.core.track import Format
+from trackchat.models.steps import STEPS_DOC
 from trackchat.models.track import TrackSummary
 
 
@@ -110,3 +111,4 @@ class UsbComparison(BaseModel):
     tracks: list[UsbTrackDiff]  # one page: not_on_stick, file_missing, then stale
     offset: int
     limit: int
+    steps: list[str] = Field(default_factory=list, description=STEPS_DOC)

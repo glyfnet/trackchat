@@ -155,6 +155,14 @@ Output:
     "not_added": {
       "title": "Not Added",
       "type": "integer"
+    },
+    "steps": {
+      "description": "What the tool did, in order, in plain words. Tell the user, briefly, especially the backup and anything that took a while.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Steps",
+      "type": "array"
     }
   },
   "required": [
@@ -271,6 +279,14 @@ Output:
         "$ref": "#/$defs/Skip"
       },
       "title": "Skipped",
+      "type": "array"
+    },
+    "steps": {
+      "description": "What the tool did, in order, in plain words. Tell the user, briefly, especially the backup and anything that took a while.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Steps",
       "type": "array"
     },
     "warnings": {
@@ -1425,6 +1441,14 @@ Output:
     "offset": {
       "title": "Offset",
       "type": "integer"
+    },
+    "steps": {
+      "description": "What the tool did, in order, in plain words. Tell the user, briefly, especially the backup and anything that took a while.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Steps",
+      "type": "array"
     },
     "totals": {
       "additionalProperties": {
@@ -2777,6 +2801,14 @@ Output:
       "title": "Offset",
       "type": "integer"
     },
+    "steps": {
+      "description": "What the tool did, in order, in plain words. Tell the user, briefly, especially the backup and anything that took a while.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Steps",
+      "type": "array"
+    },
     "total": {
       "title": "Total",
       "type": "integer"
@@ -3081,6 +3113,14 @@ Output:
         }
       ],
       "title": "Root"
+    },
+    "steps": {
+      "description": "What the tool did, in order, in plain words. Tell the user, briefly, especially the backup and anything that took a while.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Steps",
+      "type": "array"
     },
     "stick": {
       "title": "Stick",
@@ -3403,6 +3443,14 @@ Output:
     "not_extracted": {
       "title": "Not Extracted",
       "type": "integer"
+    },
+    "steps": {
+      "description": "What the tool did, in order, in plain words. Tell the user, briefly, especially the backup and anything that took a while.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Steps",
+      "type": "array"
     }
   },
   "required": [

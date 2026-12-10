@@ -24,6 +24,7 @@ from trackchat.models.usb import (
     UsbTrackDiff,
     UsbTrackRef,
 )
+from trackchat.progress import step
 from trackchat.runtime import Runtime
 from trackchat.tools.search import summary
 
@@ -181,6 +182,7 @@ def compare_usb(
     if offset < 0:
         raise PluginError(ErrorCode.INVALID_INPUT, "offset must be 0 or more")
     root_path = find_stick(stick_name)
+    step(f"Reading the stick's export.pdb at {root_path}")
     try:
         export = pdb.read_export(root_path / stick.EXPORT)
     except (OSError, pdb.PdbError, struct.error) as e:
@@ -206,6 +208,10 @@ def compare_usb(
             for pid, info in idx.playlists.items()
             if info.kind != "folder" and usb_compare.fold(idx.paths[pid]) in stick_paths
         ]
+    step(
+        f"The stick has {len(export.tracks)} tracks; comparing {len(pids)} playlists "
+        "and checking each track's file on the stick"
+    )
     lib_lists = [
         usb_compare.LibraryPlaylist(
             idx.paths[pid],
@@ -218,6 +224,7 @@ def compare_usb(
         lib_lists, export, root=root, file_on_stick=_file_on_stick(root_path)
     )
     page = min(limit or state.config.page_size, state.config.page_size)
+    step("In sync" if result.in_sync else "Compared: some playlists or tracks differ")
     return UsbComparison(
         stick=str(root_path),
         has_onelibrary=stick.has_onelibrary(root_path),

@@ -25,6 +25,7 @@ from trackchat.models.health import (
     UntaggedTrack,
 )
 from trackchat.models.query import TrackQuery
+from trackchat.progress import step
 from trackchat.runtime import Runtime
 from trackchat.tools.search import _check_tags, _echo, resolve, summary
 
@@ -81,13 +82,16 @@ def check_library(
     end = offset + page
     result = LibraryCheck(checked_tracks=len(tracks), totals={}, offset=offset, limit=page)
     if "missing_files" in wanted:
+        step(f"Looking for the audio file of each of {len(tracks)} tracks")
         missing = [t for t in tracks if _missing(t)]
+        step(f"{len(missing)} file(s) missing")
         result.totals["missing_files"] = len(missing)
         result.missing_files = [
             MissingFile(track=summary(t), path=t.path) for t in missing[offset:end]
         ]
     if "duplicates" in wanted:
         groups = duplicate_groups(tracks, strict_duplicates)
+        step(f"Compared tracks for duplicates: {len(groups)} group(s)")
         result.totals["duplicates"] = len(groups)
         result.duplicates = [
             DuplicateGroup(key=g.key, reason=g.reason, copies=[_copy(t) for t in g.tracks])
@@ -95,6 +99,7 @@ def check_library(
         ]
     if "untagged" in wanted:
         found = [(t, r) for t in tracks if (r := untagged_reasons(t))]
+        step(f"Checked tags: {len(found)} track(s) missing some")
         result.totals["untagged"] = len(found)
         result.untagged_by_reason = dict(Counter(x for _, r in found for x in r).most_common())
         result.untagged = [

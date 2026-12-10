@@ -25,6 +25,7 @@ from trackchat.models.plan import (
     PlanKind,
     Skip,
 )
+from trackchat.progress import step
 from trackchat.runtime import Runtime
 from trackchat.safety import backup, changelog
 from trackchat.safety.lock import plugin_lock
@@ -149,6 +150,7 @@ def apply_plan(
             ErrorCode.PLAN_STALE, "the library changed since this plan was made; plan again"
         )
     _check_confirmations(plan, confirm_count, confirm_delete_files)  # 5 (FR-55, FR-43)
+    step("Checked: writes are on, Rekordbox is closed, the library is unchanged since the plan")
     warnings = list(plan.warnings)
     if processes.agent_running():
         warnings.append(AGENT_WARNING)  # D-22
@@ -174,12 +176,17 @@ def apply_plan(
         try:  # 8
             if stored.engine == "restore":
                 assert stored.restore_backup_id is not None
+                step(f"Restoring backup {stored.restore_backup_id}")
                 outcome = _restore(rt, lib, stored.restore_backup_id, backup_id)
+                step("Restored; the library opens")
             else:
                 lib.close()  # no read connection open while writing (Windows)
+                step(f"Writing: {plan.summary}")
                 outcome = execute(
                     db_path, unlock=lib.unlock, engine=stored.engine, run=stored.execute
                 )
+                skipped = f", {len(outcome.skipped)} skipped" if outcome.skipped else ""
+                step(f"Wrote {outcome.applied} change(s){skipped} and saved the library")
         except Exception as exc:  # 9
             mapped = map_upstream(exc)
             if mapped is None or mapped.code not in (
@@ -216,6 +223,7 @@ def apply_plan(
         },
     )
     rt.plans.discard(token)
+    step(f"Logged as change {change_id}; undo with plan_restore(backup_id={backup_id!r})")
     return ApplyResult(
         applied=outcome.applied,
         skipped=outcome.skipped,

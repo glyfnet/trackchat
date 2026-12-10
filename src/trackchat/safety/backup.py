@@ -18,6 +18,7 @@ from typing import Any
 
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.models.plan import BackupInfo
+from trackchat.progress import human_size, step
 
 LIBRARY_FILES = ("master.db", "master.db-wal", "master.db-shm", "masterPlaylists6.xml")
 WAL_FILES = ("master.db-wal", "master.db-shm")
@@ -74,6 +75,10 @@ def create_backup(
             "nothing was written",
         )
 
+    what = f"{len(sources)} database files" + (
+        f" and {len(shares)} analysis files" if shares else ""
+    )
+    step(f"Backing up the library first ({what}, {human_size(size)})")
     created = datetime.now(UTC)
     backup_id = f"{created.strftime('%Y%m%dT%H%M%S%f')}Z-{reason}"
     partial = root / f"{backup_id}.partial"
@@ -107,6 +112,7 @@ def create_backup(
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
+    step(f"Backup saved and checked: {backup_id}")
     return backup_id
 
 
@@ -150,6 +156,8 @@ def prune(data_dir: Path, keep: int) -> list[str]:
     for info in list_backups(data_dir)[keep:]:
         shutil.rmtree(backups_dir(data_dir) / info.backup_id, ignore_errors=True)
         removed.append(info.backup_id)
+    if removed:
+        step(f"Removed {len(removed)} old backup(s), keeping the newest {keep}")
     return removed
 
 
