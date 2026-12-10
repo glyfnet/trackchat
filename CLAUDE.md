@@ -38,8 +38,9 @@ before changing behaviour, and cite the FR/NFR/D IDs a change implements.
 - Never open, copy from, or write to the user's live library
   (`~/Library/Pioneer/rekordbox/`) except through the fixture procedure in
   spec §12.1.
-- `tests/fixtures/` holds a sample of the maintainer's library (and, in
-  `source/`, a full encrypted copy). It is git-ignored and must never be committed, quoted in tests, or sent
+- `tests/fixtures/` holds a sample of the maintainer's library (in
+  `share/`, the sampled tracks' analysis files; in `source/`, a full
+  encrypted copy). It is git-ignored and must never be committed, quoted in tests, or sent
   anywhere. Tests assert on structure and counts, not titles or paths
   (FR-72).
 - `tests/fixtures/usb/` is a copy of the maintainer's USB stick's database

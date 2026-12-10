@@ -293,6 +293,95 @@ def remove_cues(db: Rekordbox6Database, cue_ids: dict[str, list[str]]) -> int:
     return changed
 
 
+def _json_time(t: datetime.datetime) -> str:
+    """The contentCue JSON's UTC timestamp form, "2026-12-10T05:14:05.326+00:00"
+    (survey, "Cues"); rows get theirs from pyrekordbox's DateTime column."""
+    utc = t.astimezone(datetime.UTC)
+    return f"{utc:%Y-%m-%dT%H:%M:%S}.{utc.microsecond // 1000:03d}+00:00"
+
+
+def add_memory_cues(db: Rekordbox6Database, cues: dict[str, list[tuple[int, int, str]]]) -> int:
+    """Add memory cues and keep each track's `contentCue` JSON in step (survey, "Cues").
+
+    `cues` maps track ID -> (InMsec, InFrame, comment). New rows copy the
+    shape Rekordbox gives a memory cue: Kind 0, Color -1, OutMsec -1, the
+    MPEG and Out frames 0, and NULL ColorTableIndex, ActiveLoop,
+    BeatLoopSize and CueMicrosec, which the JSON entry leaves out. Entries
+    are appended: Rekordbox keeps the JSON in creation order. No commit.
+    Returns the number of tracks changed.
+    """
+    now = datetime.datetime.now(datetime.UTC)
+    json_time = _json_time(now)
+    added = 0
+    for tid, new in cues.items():
+        content = db.get_content(ID=tid)
+        if content is None:
+            raise PluginError(ErrorCode.PLAN_STALE, f"track {tid} no longer exists")
+        entries: list[dict[str, Any]] = []
+        for in_ms, in_frame, comment in new:
+            cue_id = str(db.generate_unused_id(tables.DjmdCue, is_28_bit=False))
+            uuid = str(uuid4())
+            db.add(
+                tables.DjmdCue.create(
+                    ID=cue_id,
+                    ContentID=tid,
+                    InMsec=in_ms,
+                    InFrame=in_frame,
+                    InMpegFrame=0,
+                    InMpegAbs=0,
+                    OutMsec=-1,
+                    OutFrame=0,
+                    OutMpegFrame=0,
+                    OutMpegAbs=0,
+                    Kind=0,
+                    Color=-1,
+                    Comment=comment,
+                    ContentUUID=content.UUID,
+                    UUID=uuid,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            db.session.flush()  # so the next generate_unused_id sees this ID
+            entries.append(
+                {
+                    "ID": cue_id,
+                    "ContentID": tid,
+                    "ContentUUID": content.UUID,
+                    "InMsec": in_ms,
+                    "InFrame": in_frame,
+                    "InMpegFrame": 0,
+                    "InMpegAbs": 0,
+                    "OutMsec": -1,
+                    "OutFrame": 0,
+                    "OutMpegFrame": 0,
+                    "OutMpegAbs": 0,
+                    "Kind": 0,
+                    "Color": -1,
+                    "Comment": comment,
+                    "UUID": uuid,
+                    "created_at": json_time,
+                    "updated_at": json_time,
+                }
+            )
+        added += 1
+        rows = list(db.query(tables.ContentCue).filter(tables.ContentCue.ContentID == tid))
+        if rows:
+            cc = rows[0]
+            merged = json.loads(cc.Cues or "[]") + entries
+        else:
+            cc = tables.ContentCue.create(
+                ID=str(uuid4()), ContentID=tid, UUID=str(uuid4()), created_at=now
+            )
+            db.add(cc)
+            merged = entries
+        cc.Cues = json.dumps(merged, separators=(",", ":"), ensure_ascii=False)
+        cc.rb_cue_count = len(merged)
+        cc.updated_at = now
+        content.updated_at = now  # Rekordbox stamps the track too
+    return added
+
+
 def merge_into(
     db: Rekordbox6Database,
     keep: str,

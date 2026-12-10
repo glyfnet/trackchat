@@ -25,6 +25,7 @@ from trackchat.models.gig import GigReadiness
 from trackchat.models.health import LibraryCheck, LibraryStats
 from trackchat.models.history import HistoryList, HistoryTracks
 from trackchat.models.imports import MusicAddResult, MusicComparison, ZipContents, ZipExtracted
+from trackchat.models.phrases import TrackPhrases
 from trackchat.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from trackchat.models.quality import QualityCheck
@@ -46,6 +47,7 @@ from trackchat.tools import (
     history,
     imports,
     my_tags,
+    phrase_cues,
     playlist_change,
     playlists,
     quality,
@@ -513,6 +515,41 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         are given as "Folder/Name" paths, unique names or IDs.
         Show the plan to the user, then apply_plan."""
         return await rt.run(playlist_change.plan_playlist_change, rt, action)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_phrases(
+        track_id: str, bars_left: list[int] | None = None, intro_end: bool = True
+    ) -> TrackPhrases:
+        """A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse,
+        Bridge, Outro, with start time and length in bars), its cues, and the memory
+        cues plan_phrase_cues would add."""
+        return await rt.run(phrase_cues.get_phrases, rt, track_id, bars_left, intro_end)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def plan_phrase_cues(
+        track_ids: list[str] | None = None,
+        query: TrackQuery | None = None,
+        max_existing_cues: int | None = 1,
+        bars_left: list[int] | None = None,
+        intro_end: bool = True,
+    ) -> Plan:
+        """Preview adding memory cues from Rekordbox's phrase analysis: Intro, Intro end
+        (unless intro_end=false), Outro, and bars_left bars before the end (default 32
+        and 16). Only tracks with at most max_existing_cues cues (default 1: just the
+        first cue; null: any track); no tracks or query means the whole collection. Hot
+        cues are never changed, and points near an existing memory cue are left out.
+        Show the plan to the user, then apply_plan."""
+        return await rt.run(
+            phrase_cues.plan_phrase_cues,
+            rt,
+            track_ids,
+            query,
+            max_existing_cues,
+            bars_left,
+            intro_end,
+        )
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary

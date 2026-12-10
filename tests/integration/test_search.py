@@ -105,10 +105,11 @@ def test_my_tag_filter(rt: Runtime, conn: sqlite3.Connection, manifest: dict[str
 
 
 def test_smart_playlists_as_filters(rt: Runtime, manifest: dict[str, Any]) -> None:
-    """The user's bpm and myTag test lists match the same tracks Rekordbox would."""
+    """Smart playlists match the same tracks pyrekordbox counted in the self-check."""
     checked = 0
+    live = rt.library(rt.load_config()).index().playlists
     for pid, info in manifest["smart_playlists"].items():
-        if set(info["properties"]) in ({"bpm"}, {"myTag"}) and info["matches_in_fixture"]:
+        if info["matches_in_fixture"] and "stockDate" not in info["properties"] and pid in live:
             got = all_ids(rt, TrackQuery(in_playlists=[pid]))
             assert len(got) == info["matches_in_fixture"]
             checked += 1

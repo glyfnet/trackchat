@@ -112,6 +112,8 @@ validation) is enforced by the server.
 | FR-93 | S | Tag the tracks an import adds with My Tags in the same plan, so imports can carry the importer's stage name (by convention a My Tag in an "Imported by" section). | RBE `import_tracks`, PRB `DjmdSongMyTag` |
 | FR-94 | S | A `new-music` skill: from a zip or from Apple Music to the Rekordbox collection, tagged with the importer's stage name, each step shown before it runs. | plugin |
 | FR-98 | S | Slow tools say what they are doing, step by step, in plain words: each step goes to the client as it happens where the client shows progress, and every step is returned with the result so Claude can tell the user what was done (checks, backup, write, log). | MCP progress notifications |
+| FR-103 | S | Show a track's phrases from Rekordbox's phrase analysis (name, start time, length in bars) with its cues. | ANLZ `PSSI`, `PQTZ` |
+| FR-104 | S | Add memory cues from the phrase analysis in one plan: the intro, the end of the intro, the outro and a chosen number of bars before the end, by default only on tracks with at most one cue, never changing hot cues or adding a cue next to an existing memory cue. | `djmdCue`, `contentCue` |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures

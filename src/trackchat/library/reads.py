@@ -220,6 +220,22 @@ def share_files(db: Rekordbox6Database, track_ids: list[str]) -> list[str]:
     return sorted(str(p) for p in out)
 
 
+def analysis_paths(db: Rekordbox6Database, track_ids: list[str]) -> dict[str, Path]:
+    """Track ID -> its `.DAT` analysis file, for tracks whose file exists inside
+    the share folder (survey, "Analysis files")."""
+    share = Path(db.share_directory).resolve()
+    want = set(track_ids)
+    out: dict[str, Path] = {}
+    rows = db.session.execute(text("SELECT ID, AnalysisDataPath FROM djmdContent"))
+    for tid, analysis in rows:
+        if str(tid) not in want or not analysis:
+            continue
+        dat = (share / str(analysis).strip("\\/")).resolve()
+        if dat.is_relative_to(share) and dat.is_file():
+            out[str(tid)] = dat
+    return out
+
+
 def cue_counts(db: Rekordbox6Database, track_ids: list[str]) -> dict[str, int]:
     """Track ID -> live memory and hot cues (`djmdCue`, survey "Cues")."""
     want = set(track_ids)

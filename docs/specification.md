@@ -71,6 +71,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-31 | **Downloads go zip → Apple Music → Rekordbox, as separate steps, tagged with the importer's stage name** (maintainer's decision 2026-12-10, T34). `inspect_zip` (read) then `extract_zip` put a downloaded zip's audio in a new folder; `add_to_apple_music` adds files to Music and returns where Music keeps them; `compare_apple_music` lists Music songs Rekordbox lacks; `plan_import` gains `my_tags` and `create_missing_in`, so one plan imports and tags. The stage name is a My Tag in an **Imported by** section (the maintainer chose My Tag over Comment). `extract_zip` and `add_to_apple_music` are not plans: they never touch the Rekordbox library, so they skip `apply_plan`'s backup and Rekordbox-closed check, but they need writes on like every change, and the skill asks first. Apple Music is reached with JXA through `osascript`; TrackChat downloads nothing (NFR-01). The plugin now carries eleven skills. | Users buy music as zips and keep Apple Music as their main library; Rekordbox shares its files (survey, "Apple Music": 2,627 of 2,669 Music audio tracks are the same files). Importing Music's copy keeps one file per song. Apple's iTunesLibrary framework needs a signed app, so JXA is the only dependency-free way to read Music. Single steps let the user stop after any of them. |
 | D-32 | **Duplicate cues are removed from both cue stores; duplicate tracks are merged, not just removed** (maintainer's decisions 2026-12-10, T35). `plan_remove_duplicate_cues` deletes `djmdCue` rows and rewrites the track's `contentCue` JSON and `rb_cue_count` in the same transaction (§9.15). Only same-type cues count by default: a memory cue on a hot cue is often deliberate (the maintainer's choice). `plan_merge_duplicates` moves playlists, My Tags, history, play counts and rating to the kept copy and commits, then RBE removes the copies (§9.16). `check_library` gains `duplicate_cues` and `same_audio` groups. | Rekordbox keeps every cue twice; changing one store would leave them disagreeing (survey, "Cues"). Removing a copy alone loses its playlist places, tags and history, so the old advice was "keep the copy that has them"; a merge keeps them whichever copy is better. The merge's two commits mean a failure in the RBE removal leaves the merge applied and the copies present; the backup taken first restores both. |
 | D-33 | **Slow tools report their steps twice: live as MCP progress notifications, and in the result's `steps` list** (maintainer's decision 2026-12-09, T36). Library code calls `progress.step("…")`; the recorder is a ContextVar that `tool_boundary` sets per call and `Runtime.run` carries into the library thread, so no function gains an argument. `tool_boundary` adds a hidden `mcp_context` keyword (a `Context`, left out of the input schema by the SDK) to reach the request. Notifications are sent only when the client gave a `progressToken`, and a failed send is ignored. The skills tell Claude to say what is about to happen before a slow tool and to relay `steps` afterwards. | The chat shows nothing while a tool runs, and a backup of a large library or the first Apple Music read can take a minute. Log notifications aren't shown in the chat, and whether the desktop app shows progress notifications is unconfirmed, so the `steps` list is what reliably reaches the user. |
+| D-35 | **Memory cues from Rekordbox's phrase analysis, written like Rekordbox writes them** (maintainer's decisions 2026-12-10, T38). TrackChat reads each track's beat grid (`PQTZ`) and phrases (`PSSI`) with its own reader (§6.6), places memory cues by fixed rules (§9.18) and adds `djmdCue` rows plus `contentCue` JSON entries in the shape of a memory cue the maintainer set in Rekordbox (survey, "Cues"). Memory cues, not hot cues (the maintainer's choice): pads stay free. Outro cues at the Outro phrase and 32 and 16 bars before the end (the maintainer's choice). The fixture now copies the sampled tracks' `.DAT` and `.EXT` files (the maintainer agreed). The plugin now carries thirteen skills. | Rekordbox 7's own CUE Analysis (auto) does something similar, but the maintainer wanted visible rules, a preview and no overwriting. pyrekordbox 0.4.4 refuses whole Rekordbox 7 `.EXT` files (an unknown tag), so only the two tags are decoded. The analysis files' cue tags (`PCOB`, `PCO2`) are not written; Rekordbox reads cues from the database and rewrites those tags on export. |
 
 ## 3. Architecture
 
@@ -387,6 +388,18 @@ unexpected raises `PdbError`, which the tool reports as `INVALID_INPUT`.
 Offsets follow Deep Symmetry's `rekordbox_pdb.ksy` and are checked on the
 maintainer's stick (survey).
 
+### 6.6 Analysis reader (`library/anlz.py`, D-35)
+
+Reads a track's `.DAT` (via `AnalysisDataPath` under the share folder) and
+the `.EXT` beside it, read-only. The file is walked by tag header (`PMAI`
+file header, then type, header length, tag length) and only `PQTZ` (beat
+number 1–4, tempo × 100, time in ms, 8 bytes each) and `PSSI` (mood, end
+beat, then 24-byte entries: index, beat, kind) are decoded. A `PSSI` whose
+mood isn't 1–3 is unmasked first (the XOR mask Rekordbox applies on export).
+Phrase names by mood: high: Intro, Up, Down, Chorus, Outro; mid: Intro,
+Verse 1–6, Bridge, Chorus, Outro; low: Intro, Verse 1–2, Bridge, Chorus,
+Outro.
+
 ## 7. Data models (`models/`)
 
 All models are Pydantic v2 with `extra="forbid"`. Tool input and output
@@ -643,6 +656,13 @@ Both tools that add files are annotated `read_only_hint=False,
 destructive_hint=False`; `apply_plan` stays the only destructive tool and
 the only one that writes the Rekordbox library.
 
+### 8.7 Phrases and cues (D-35)
+
+| Tool | FR | Arguments | Notes |
+| --- | --- | --- | --- |
+| `get_phrases` (R) | FR-103 | `{track_id, bars_left?, intro_end=true}` | Phrases (name, beat, time, bars), cues, and `would_add`. |
+| `plan_phrase_cues` (P) | FR-104 | `{track_ids?, query?, max_existing_cues=1, bars_left=[32,16], intro_end=true}` | No tracks or query: the whole collection. Tracks with more cues than `max_existing_cues` (null: no limit) skip as `has_cues`; others skip as `not_analysed`, `no_beat_grid`, `no_phrases`, `unreadable_analysis` or `no_change`. Kind `cues`, PRB engine, one commit. |
+
 ## 9. Core algorithms (`core/`, pure)
 
 ### 9.1 Keys (`keys.py`)
@@ -875,6 +895,17 @@ their cues, analysis and artwork, which the backup holds (`share_files`).
 The copies' cues are not carried over: they are time-indexed to their own
 file. Smart playlists need nothing.
 
+### 9.18 Phrase cues (`phrase_cues.py`, FR-104, T38)
+
+Points, in this order: **Intro** at the first phrase's beat; **Intro end**
+at the first phrase after the opening Intro run; **Outro** at the first
+phrase of the closing Outro run; **N bars left** at `end − 4N` beats, where
+`end` is `PSSI`'s end beat (capped at the grid). A point outside the grid,
+or within 2 beats of an existing memory cue or a point already kept, is
+dropped; hot cues don't count. Each becomes a memory cue with the point's
+name as its comment, `InMsec` the beat's time and `InFrame = InMsec × 150 ÷
+1000` rounded down.
+
 ## 10. Safety model (`safety/`)
 
 ### 10.1 Plan store
@@ -972,6 +1003,7 @@ skill being followed (requirements §1.7).
 | `gig-ready` (FR-66, FR-80) | `/trackchat:gig-ready <playlist>` | Call `check_gig_ready` (asking about older players only if it matters), give the verdict, list blocking problems then grouped warnings, and offer fixes: relink, convert, remove a repeated entry; analysis and cues are fixed in Rekordbox. |
 | `usb` (FR-88, FR-89, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; `compare_usb` with a plugged-in stick; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
 | `new-music` (FR-94, FR-90–93) | `/trackchat:new-music <zip or "from Apple Music">` | Find the stage name (the one tag in My Tag section "Imported by", or ask); from a zip: `inspect_zip`, `extract_zip`, optionally `add_to_apple_music`; or `compare_apple_music`; then `plan_import` with `my_tags` and apply after confirmation. Imports Music's copy of each file. |
+| `cues` (FR-104, FR-103) | `/trackchat:cues <tracks or playlist>` | Agree the tracks (default: at most one cue), optionally show one with `get_phrases`, then `plan_phrase_cues`, show it with the skip reasons, and apply after confirmation. |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
@@ -1045,8 +1077,16 @@ library instead of the live one. The maintainer keeps one in
    matches, and build the plugin's index to check it holds every live
    track.
 
-Audio and ANLZ files are **not** copied. `FolderPath` still points at the
-real files on the developer's machine.
+5a. **Analysis files (T38, D-35):** copy the chosen tracks' `.DAT` and
+   `.EXT` files from the library's `share/` folder into
+   `tests/fixtures/share/`, keeping their `PIONEER/USBANLZ/…` paths, so a
+   copy of the fixture finds them as Rekordbox would. Only files inside
+   `share/` are read, by copying; `.2EX` (3-band waveforms) is skipped. The
+   manifest records `analysis_files`. Coverage also picks up to three
+   tracks with a memory cue (`memory_cue` role).
+
+Audio files are **not** copied. `FolderPath` still points at the real
+files on the developer's machine.
 
 The manifest also records, for Q-03, the full column values (minus names)
 of every `djmdMyTag` and `djmdSongMyTag` row in the fixture: `Attribute`,
@@ -1150,7 +1190,8 @@ Every task ends with `make check` passing.
 | T35 | *Done 2026-12-10.* `duplicate_cues` and `same_audio` in `check_library`, `plan_remove_duplicate_cues`, `plan_merge_duplicates`; the health-check skill uses them | FR-95–97, D-32 |
 | T34 | *Done 2026-12-10.* `inspect_zip`, `extract_zip`, `add_to_apple_music`, `compare_apple_music`, `plan_import` `my_tags`, `import_folder`, the `new-music` skill | FR-90–94, D-31 |
 | T33 | *Done 2026-12-10.* `compare_usb` with TrackChat's own `export.pdb` reader; `make fixture-usb` copies a stick's database files; the `usb` skill compares before syncing | FR-89, D-30 |
-| T36 | Progress: `progress.step`, `steps` in slow tools' results, MCP progress notifications, skills narrate | FR-98, D-33 |
+| T36 | *Done 2026-12-09.* Progress: `progress.step`, `steps` in slow tools' results, MCP progress notifications, skills narrate | FR-98, D-33 |
+| T38 | Phrase cues: `library/anlz.py`, `get_phrases`, `plan_phrase_cues`, the `cues` skill; the fixture copies analysis files | FR-103, FR-104, D-35 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -1204,6 +1245,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-90–94 | D-31, §8.5, §9.13, §9.14, `plan_import`, `new-music` skill, T34 |
 | FR-95–97 | D-32, §9.4, §9.15, §9.16, `check_library`, `plan_remove_duplicate_cues`, `plan_merge_duplicates`, health-check skill, T35 |
 | FR-98 | D-33, §8 "Progress", §11, T36 |
+| FR-103–104 | D-35, §6.6, §8.7, §9.18, `cues` skill, T38 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |

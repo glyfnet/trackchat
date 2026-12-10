@@ -42,12 +42,17 @@ def rt(library_dir: Path, tmp_path: Path) -> Iterator[Runtime]:
 
 
 def _long_title_word(rt: Runtime) -> tuple[str, str]:
-    """A track ID and a word of six letters or more from its title."""
-    for t in rt.library(rt.load_config()).index().tracks:
+    """A track ID and a word of six letters or more found in no other track's
+    text, so a page of results can't crowd it out ("Original" is in many)."""
+    tracks = rt.library(rt.load_config()).index().tracks
+    seen: Counter[str] = Counter()
+    for t in tracks:
+        seen.update(set(words(f"{t.title} {t.artist} {t.album} {t.comment}")))
+    for t in tracks:
         for w in words(t.title):
-            if len(w) >= 6 and w.isalpha():
+            if len(w) >= 6 and w.isalpha() and seen[w] == 1:
                 return t.id, w
-    pytest.skip("fixture has no title word of six letters")
+    pytest.skip("fixture has no unique title word of six letters")
 
 
 def test_typo_finds_the_track(rt: Runtime) -> None:
