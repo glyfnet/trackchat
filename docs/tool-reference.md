@@ -13,6 +13,7 @@ that token after the user agrees (spec §10).
 | [`check_gig_ready`](#check_gig_ready) | read-only |
 | [`check_library`](#check_library) | read-only |
 | [`check_quality`](#check_quality) | read-only |
+| [`check_usb_ready`](#check_usb_ready) | read-only |
 | [`disable_writes`](#disable_writes) | writes |
 | [`enable_writes`](#enable_writes) | writes |
 | [`export_playlist`](#export_playlist) | read-only |
@@ -2083,6 +2084,413 @@ Output:
     "scope_echo"
   ],
   "title": "QualityCheck",
+  "type": "object"
+}
+```
+
+</details>
+
+## check_usb_ready
+
+Check everything about to go on a USB stick before Rekordbox syncs it: playlist is a folder (every playlist and smart playlist under it) or one playlist. Runs the check_gig_ready rules on each playlist, then lists each track with a problem once, with the playlists that hold it, blocking first. Also adds up the audio file sizes: with usb_capacity_gb (the stick's size as sold, in GB), fits says whether they fit with 5% to spare. too_big_for_fat32 warns about files over 4 GB, which a FAT32 stick can't hold. TrackChat never writes to the stick: the user syncs it from Rekordbox. ready is true when nothing blocks.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `playlist` | string | yes | |
+| `usb_capacity_gb` | number or null |  | `null` |
+| `older_players` | boolean |  | `false` |
+| `min_bitrate` | integer |  | `320` |
+| `offset` | integer |  | `0` |
+| `limit` | integer or null |  | `null` |
+
+Returns `UsbReadiness`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "limit": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Limit"
+    },
+    "min_bitrate": {
+      "default": 320,
+      "title": "Min Bitrate",
+      "type": "integer"
+    },
+    "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "older_players": {
+      "default": false,
+      "title": "Older Players",
+      "type": "boolean"
+    },
+    "playlist": {
+      "title": "Playlist",
+      "type": "string"
+    },
+    "usb_capacity_gb": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Usb Capacity Gb"
+    }
+  },
+  "required": [
+    "playlist"
+  ],
+  "title": "check_usb_readyArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "TrackSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Added"
+        },
+        "artist": {
+          "title": "Artist",
+          "type": "string"
+        },
+        "bpm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bpm"
+        },
+        "colour": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Colour"
+        },
+        "genre": {
+          "title": "Genre",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key"
+        },
+        "key_classic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key Classic"
+        },
+        "length_s": {
+          "title": "Length S",
+          "type": "integer"
+        },
+        "play_count": {
+          "title": "Play Count",
+          "type": "integer"
+        },
+        "rating": {
+          "title": "Rating",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "artist",
+        "title",
+        "bpm",
+        "key",
+        "key_classic",
+        "genre",
+        "rating",
+        "colour",
+        "length_s",
+        "added",
+        "play_count"
+      ],
+      "title": "TrackSummary",
+      "type": "object"
+    },
+    "UsbIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "bitrate": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bitrate"
+        },
+        "blocking": {
+          "title": "Blocking",
+          "type": "boolean"
+        },
+        "file_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "File Bytes"
+        },
+        "format": {
+          "enum": [
+            "mp3",
+            "mp4",
+            "m4a",
+            "flac",
+            "wav",
+            "aiff",
+            "unknown"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "playlists": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Playlists",
+          "type": "array"
+        },
+        "problems": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Problems",
+          "type": "array"
+        },
+        "sample_rate": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sample Rate"
+        },
+        "track": {
+          "$ref": "#/$defs/TrackSummary"
+        }
+      },
+      "required": [
+        "track",
+        "format",
+        "bitrate",
+        "sample_rate",
+        "file_bytes",
+        "problems",
+        "blocking",
+        "playlists"
+      ],
+      "title": "UsbIssue",
+      "type": "object"
+    },
+    "UsbPlaylist": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "ready": {
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "totals": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Totals",
+          "type": "object"
+        },
+        "track_count": {
+          "title": "Track Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "track_count",
+        "ready",
+        "totals"
+      ],
+      "title": "UsbPlaylist",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "capacity_bytes": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Capacity Bytes"
+    },
+    "fits": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Fits"
+    },
+    "issues": {
+      "items": {
+        "$ref": "#/$defs/UsbIssue"
+      },
+      "title": "Issues",
+      "type": "array"
+    },
+    "limit": {
+      "title": "Limit",
+      "type": "integer"
+    },
+    "offset": {
+      "title": "Offset",
+      "type": "integer"
+    },
+    "options": {
+      "additionalProperties": true,
+      "title": "Options",
+      "type": "object"
+    },
+    "playlist_count": {
+      "title": "Playlist Count",
+      "type": "integer"
+    },
+    "playlists": {
+      "items": {
+        "$ref": "#/$defs/UsbPlaylist"
+      },
+      "title": "Playlists",
+      "type": "array"
+    },
+    "ready": {
+      "title": "Ready",
+      "type": "boolean"
+    },
+    "root": {
+      "title": "Root",
+      "type": "string"
+    },
+    "total_bytes": {
+      "title": "Total Bytes",
+      "type": "integer"
+    },
+    "total_length_s": {
+      "title": "Total Length S",
+      "type": "integer"
+    },
+    "totals": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Totals",
+      "type": "object"
+    },
+    "track_count": {
+      "title": "Track Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "root",
+    "playlist_count",
+    "playlists",
+    "track_count",
+    "total_bytes",
+    "total_length_s",
+    "capacity_bytes",
+    "fits",
+    "ready",
+    "totals",
+    "issues",
+    "offset",
+    "limit",
+    "options"
+  ],
+  "title": "UsbReadiness",
   "type": "object"
 }
 ```

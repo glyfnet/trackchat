@@ -374,6 +374,34 @@ live row. **Neither pyrekordbox (`get_content`, `get_playlist`) nor RBE
 plugin read must exclude `rb_local_deleted != 0` rows itself, and plans
 must never target them.
 
+### USB sticks and Rekordbox sync (T32, research 2026-12-09)
+
+Not verified on hardware; from AlphaTheta's notices and community
+reverse-engineering. TrackChat relies on none of this in code: it is the
+reason TrackChat doesn't write sticks (spec D-29), and what the `usb`
+skill tells the user.
+
+- A stick exported since late 2025 carries two libraries in
+  `PIONEER/rekordbox/`: the older DeviceSQL `export.pdb` (plus
+  `exportExt.pdb`) and **OneLibrary** `exportLibrary.db`, an encrypted
+  SQLite file. Analysis files are under `PIONEER/USBANLZ/` in folders
+  named from a hash of the track's path on the stick; audio under
+  `/Contents`. CDJ-3000, XDJ-XZ and older read `export.pdb`; CDJ-3000X,
+  XDJ-AZ, OPUS-QUAD and OMNIS-DUO read only OneLibrary
+  ([fourfour notes](https://github.com/morizkraemer/fourfour/blob/master/pioneer-usb-writer/reference-code/PIONEER.md),
+  which claim a CDJ-3000 test).
+- Rekordbox 7.2.11 writes both libraries on export; **7.3.0 syncs both
+  automatically** when a stick it knows is plugged in
+  ([AlphaTheta notice](https://alphatheta.com/en/information/important-notice-rekordbox-ver-7-3-0-automatically-sync-the-libraries-on-your-usb-storage-devices/)).
+  Sync Manager in older versions sends chosen playlists to a stick.
+- Open-source writers, checked 2026-12-09: `rekordbox-pdb` (Python, MIT,
+  edits `export.pdb` only, no analysis files, tested only in Rekordbox),
+  `onelibrary` (Python, MIT, pre-alpha, "not tested on hardware"),
+  pyrekordbox PR #231 (closed unmerged), openboxxx (C++, GPLv2, no
+  hardware results). None has a player test of a newly written
+  OneLibrary, and the OneLibrary key's derivation is disputed.
+- FAT32 holds files up to 4 GiB - 1; exFAT and HFS+ have no such limit.
+
 ## Implications for this project
 
 1. **One database layer.** Every read and write goes through one

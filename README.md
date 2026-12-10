@@ -106,6 +106,7 @@ Ask in your own words; Claude picks the right tools and skill.
 | prep-set | "a 90 minute warm-up from 118 to 124 BPM, saved in Gigs" |
 | clean-tags | "tidy the tags in my Techno playlist" |
 | gig-ready | "is my Friday set ready to export?", "will it play on old CDJs?" |
+| usb | "get my Friday set and all my unplayed techno onto my USB for CDJ-3000s", "will it fit on a 64 GB stick?" |
 | tracklist | "which of these tracks do I own?" (paste a tracklist) |
 | health-check | "what's wrong with my library?", "which MP3s should I upgrade?" |
 | setup | "set up TrackChat", "why aren't the TrackChat tools working?" |
@@ -123,6 +124,8 @@ The full list of tools is in
   change; restoring brings the whole library back to that point.
 - **Rekordbox must be closed** to apply a change. You can still search and
   plan while it is open.
+- **Your USB sticks are never touched.** TrackChat builds and checks the
+  playlists for a stick; Rekordbox writes the stick when you sync it.
 - **Audio files are never deleted** unless you ask for it and then confirm
   it separately. Backups don't hold audio files.
 - **Only you turn on writes.** Claude can ask, but only your click in the

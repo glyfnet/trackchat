@@ -66,6 +66,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-26 | **The Claude desktop app is the standard client, through its own local MCP config** (maintainer's decision 2026-12-09, T28). `uv tool install git+https://github.com/glyfnet/trackchat` installs the package; `trackchat desktop install` adds `mcpServers.trackchat` to the desktop app's `claude_desktop_config.json`, running `<sys.executable> -m trackchat` with the shell's PATH (§4, "Desktop app entry"). It keeps every other key, copies the old file to `<data_dir>/desktop-config-backups/` (last 10), writes atomically, and refuses a temporary `uvx` environment. `trackchat doctor` adds a `desktop` line. The plugin stays for Claude Code and the directory listing (*superseded by D-27: the plugin is skills only*). | The desktop app's chat ignores a plugin's local MCP server (Anthropic's plugin platform-support table, checked 2026-12-09), and the directory no longer accepts desktop extensions (MCPB). A localhost URL can't work as a connector: connectors must be `https://` and are reached from Anthropic's cloud. The desktop app's own config does start local servers on the user's computer. Trade-offs: `uv tool install` resolves from `pyproject.toml`, not `uv.lock`, so rekordbox-edit, pyrekordbox and mcp stay exactly pinned (NFR-05) but transitive packages may float; chat gets the tools without the skills; the guard hook (D-21) doesn't run there, though chat has no file-editing tools unless the user adds some. |
 | D-27 | **Desktop chat only; the plugin is skills only** (maintainer's decision 2026-12-09, T29; supersedes D-14, D-21 and D-24, and the plugin half of D-26). The plugin drops `mcpServers` and both hooks (`hooks.json`, `guard.py`, `check_uv.sh`); it carries the nine skills, installed in the desktop app under Customize > Plugins. The server comes only from `trackchat desktop install` (D-26). `/trackchat:setup` gives the user the terminal commands and checks the result with `get_library_status`, because chat can't run commands on the user's computer. FR-57 is withdrawn. | The maintainer wants TrackChat used only from the desktop app's chat. There, a plugin's local server and hooks are ignored, so keeping them only served Claude Code. The guard hook's job (FR-03 holding in practice) is moot in chat, which has no file-editing tools unless the user adds some; the README says not to let such a tool change the config. `apply_plan` still refuses while `writes_enabled` is false. Claude Code support is in git history before T29. |
 | D-28 | **The user turns writes on from chat by confirming in a dialog outside it** (maintainer's decision 2026-12-09, T31; replaces §5's "no MCP tool can change it"). `enable_writes` takes no input. It opens a native dialog on the user's computer with fixed text: macOS `osascript` `display dialog`, with Cancel as the default button and giving up after 45 s; Windows `WScript.Shell.Popup` (Yes/No, No default, on top, 45 s). Only **Turn on writes** / Yes sets `writes_enabled = true`. Cancel, a timeout or no dialog (other platforms) leave it off, and the result tells Claude not to ask again unless the user does. `disable_writes` needs no confirmation. `trackchat writes on\|off` does the same from a terminal. | Editing `config.toml` by hand was the main setup hurdle for desktop chat users. The rule existed so that text Claude reads (track comments, pasted tracklists, web pages) can't turn writes on. A dialog the server opens itself keeps that: Claude can neither answer it nor put words in it. MCP elicitation forms were rejected: the SDK warns that the client, which may be an agent, decides how to answer them, so they don't prove a person agreed. A plain tool would rely on the desktop app's per-tool approval, which users can set to always allow. Previews, `apply_plan`'s checks and backups are unchanged. |
+| D-29 | **TrackChat never writes to a USB stick; Rekordbox does** (maintainer's decision 2026-12-09, T32, option A of three). `check_usb_ready` checks a folder of playlists for a stick (§9.11) and the `usb` skill builds that folder with ordinary playlist plans, then tells the user to sync the stick from Rekordbox. The plugin now carries ten skills. | A stick needs two reverse-engineered databases (`export.pdb` and the encrypted OneLibrary `exportLibrary.db`) plus per-track analysis files, and the CDJ-3000X reads only OneLibrary. No open-source writer has a player test of a new OneLibrary, a bad stick shows up at the gig, and Rekordbox 7.3 already keeps both libraries in step (survey, "USB sticks and Rekordbox sync"). Rejected: reading the stick to compare it with the library (needs a new dependency and the OneLibrary key), and writing the stick. |
 
 ## 3. Architecture
 
@@ -491,6 +492,7 @@ depth-limited too.
 | `get_library_stats` | R | FR-16 | `{scope: TrackQuery?}` → counts by genre (top 30, the rest as `(other)`), key, BPM bucket (5 BPM), format, rating; total length; never played; added in the last 30 days | `core/stats.py` |
 | `check_library` | R | FR-40–42 | `{checks: [missing_files\|duplicates\|untagged], scope?, strict_duplicates?, offset, limit}` → `{checked_tracks, totals, missing_files, duplicates: [{key, reason: same_file\|same_name, copies}], untagged: [{track, missing}], untagged_by_reason}`. `offset`/`limit` page each list separately | `core/duplicates.py`, filesystem `stat` |
 | `check_gig_ready` | R | FR-80 | `{playlist, older_players?, min_bitrate=320, offset, limit}` → `{playlist, track_count, total_length_s, bpm_range, ready, totals, issues: [{position, track, format, bitrate, sample_rate, problems, blocking}], options}` | `core/gig.py`, `reads.cue_counts`, filesystem `stat` |
+| `check_usb_ready` | R | FR-88 | `{playlist (folder or playlist), usb_capacity_gb?, older_players?, min_bitrate=320, offset, limit}` → `{root, playlist_count, playlists: [{path, track_count, ready, totals}] (≤200), track_count, total_bytes, total_length_s, capacity_bytes, fits, ready, totals, issues: [{track, format, bitrate, sample_rate, file_bytes, problems, blocking, playlists}], options}` | `core/usb.py` (§9.11), `reads.cue_counts`, filesystem `stat` |
 | `list_history` | R | FR-81 | `{since?, until?, offset, limit≤200}` → `{total, offset, sessions: [{id, name, date, track_count}]}`, newest first; folders are left out | `reads.history_sessions` |
 | `get_history_tracks` | R | FR-81 | `{session (ID, exact name, or a date with one session), offset, limit}` → `{session, total, offset, tracks}` in play order | `reads.history_songs` |
 | `match_tracklist` | R | FR-82 | `{tracklist (up to 500 lines), offset, limit}` → `{total_lines, counts, owned_track_ids, missing_lines, lines: [{line_no, input, artist, title, status: owned\|maybe\|missing, matches: [{track, score}]}]}` | `core/tracklist.py` |
@@ -725,6 +727,21 @@ comment's words of three letters or more, digits-only words skipped.
 `suggestions` lists up to 10 values whose whole text or one of whose words
 has a difflib ratio of at least 0.75, closest first.
 
+### 9.11 USB readiness (`usb.py`, FR-88, T32)
+
+The playlists are every playlist and smart playlist under the folder (or
+the one playlist given). Each playlist gets `gig.check_set`, so `repeated`
+and `duplicate` count per playlist and a playlist is `ready` when nothing
+in it blocks. Each unique track gets `gig.track_problems` once, plus
+`too_big_for_fat32` (a warning) when its file is over 4 GiB - 1. Issues
+list each track once with the playlists that hold it, blocking first, then
+by artist and title. `totals` counts tracks per problem, except `repeated`
+and `duplicate`, which count playlist positions. `total_bytes` sums the
+files that exist; `fits` is `total_bytes <= capacity × 0.95`, leaving 5%
+for Rekordbox's analysis files, artwork and databases (an allowance, not a
+measurement). Capacity is in decimal GB, as sticks are sold. The stick is
+never read or written (D-29).
+
 ## 10. Safety model (`safety/`)
 
 ### 10.1 Plan store
@@ -820,6 +837,7 @@ skill being followed (requirements §1.7).
 | `clean-tags` (FR-64) | `/trackchat:clean-tags [scope]` | Find common patterns (`(Original Mix)`, double spaces, trailing spaces, ALL CAPS, `feat.` variants, missing genre). Propose one `plan_track_edit` per pattern and apply each after confirmation. |
 | `health-check` (FR-65) | `/trackchat:health-check` | Run `check_library` for all three checks, summarise, and offer relink, remove or tag fixes, each as its own plan. |
 | `gig-ready` (FR-66, FR-80) | `/trackchat:gig-ready <playlist>` | Call `check_gig_ready` (asking about older players only if it matters), give the verdict, list blocking problems then grouped warnings, and offer fixes: relink, convert, remove a repeated entry; analysis and cues are fixed in Rekordbox. |
+| `usb` (FR-88, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
@@ -981,6 +999,7 @@ Every task ends with `make check` passing.
 | T29 | *Done 2026-12-09.* Desktop chat only: plugin is skills only (no `mcpServers`, no hooks), setup skill rewritten for chat, README desktop-only, FR-57 withdrawn; version 0.4.0 | D-27, FR-85, NFR-09 |
 | T30 | *Done 2026-12-09.* `fuzzy_text` (ranked, typo-tolerant search, refused by plans) and `list_values` (with `exact_spelling`); the find and clean-tags skills use them | FR-86, FR-87 |
 | T31 | *Done 2026-12-09.* `enable_writes` (native confirmation dialog), `disable_writes`, `trackchat writes on\|off`; status, doctor, `WRITES_DISABLED` and the edit, playlist and setup skills offer it | FR-03, D-28 |
+| T32 | *Done 2026-12-09.* USB readiness: `check_usb_ready` and the `usb` skill; research on stick formats in the survey | FR-88, D-29 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -1029,6 +1048,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-85 | D-26, §4 desktop app entry, `desktop.py`, T28 |
 | FR-86 | §7.1 `fuzzy_text`, §9.9, `search_tracks`, T30 |
 | FR-87 | §9.10, `list_values`, T30 |
+| FR-88 | D-29, §9.11, `check_usb_ready`, `usb` skill, T32 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |

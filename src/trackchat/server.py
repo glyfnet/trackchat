@@ -28,6 +28,7 @@ from trackchat.models.query import TrackQuery
 from trackchat.models.status import LibraryStatus
 from trackchat.models.track import CompatiblePage, OrderedSet, TrackDetail, TrackPage
 from trackchat.models.tracklist import TracklistMatch
+from trackchat.models.usb import UsbReadiness
 from trackchat.models.values import ValueList
 from trackchat.models.writes import WritesResult
 from trackchat.runtime import Runtime
@@ -45,6 +46,7 @@ from trackchat.tools import (
     safety,
     search,
     sets,
+    usb,
     values,
     writes,
 )
@@ -305,6 +307,35 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         and read up to 48 kHz. ready is true when nothing blocks."""
         return await rt.run(
             gig.check_gig_ready, rt, playlist, older_players, min_bitrate, offset, limit
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def check_usb_ready(
+        playlist: str,
+        usb_capacity_gb: float | None = None,
+        older_players: bool = False,
+        min_bitrate: int = 320,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> UsbReadiness:
+        """Check everything about to go on a USB stick before Rekordbox syncs it:
+        playlist is a folder (every playlist and smart playlist under it) or one
+        playlist. Runs the check_gig_ready rules on each playlist, then lists each track
+        with a problem once, with the playlists that hold it, blocking first. Also adds
+        up the audio file sizes: with usb_capacity_gb (the stick's size as sold, in GB),
+        fits says whether they fit with 5% to spare. too_big_for_fat32 warns about files
+        over 4 GB, which a FAT32 stick can't hold. TrackChat never writes to the stick:
+        the user syncs it from Rekordbox. ready is true when nothing blocks."""
+        return await rt.run(
+            usb.check_usb_ready,
+            rt,
+            playlist,
+            usb_capacity_gb,
+            older_players,
+            min_bitrate,
+            offset,
+            limit,
         )
 
     @server.tool(annotations=READ_ONLY)
