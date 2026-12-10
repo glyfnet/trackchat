@@ -14,14 +14,26 @@ track already has, or of a point kept before it. Hot cues don't count:
 memory cues and hot cues are separate (D-32), and hot cue A usually sits on
 the first beat, where the Intro memory cue goes too.
 
-The same points can go on hot cue pads (`assign_pads`), and every point gets
-a colour from the scheme (`colour_for`).
+With `sections` (FR-108, D-37), the start of each run of a section phrase is
+a point too, numbered from the second on ("Drop", "Drop 2"):
+
+- **Build**: an Up phrase; **Breakdown**: a Down phrase (high mood).
+- **Drop**: a Chorus phrase of a high-mood track (Rekordbox's EDM mood,
+  where the chorus is the drop); **Chorus**: a Chorus phrase of a mid or
+  low-mood track (songs with verses).
+
+Phrases start on a downbeat, so every cue sits on the first beat of a bar.
+
+The same points can go on hot cue pads (`pick_for_pads`, then `assign_pads`),
+and every point gets a colour from the chosen scheme (`cue_schemes`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+
+from trackchat.core.cue_schemes import Scheme, bars_left_name, colour_for, role_of
 
 #: Two cues closer than this many beats are one cue.
 MIN_GAP_BEATS = 2
@@ -57,30 +69,42 @@ HOT_CUE_COLOR = {
     "blue": 1,
     "purple": 56,
 }
-#: The maintainer's scheme (D-36): cool where you mix in, warm counting down.
-POINT_COLOURS = {"Intro": "green", "Intro end": "aqua", "Outro": "purple"}
 #: Hot cue Kinds in pad order A to H (4 is unused, survey "Cues").
 PADS = (1, 2, 3, 5, 6, 7, 8, 9)
 PAD_LETTERS = dict(zip(PADS, "ABCDEFGH", strict=True))
 
 
-def bars_left_name(bars: int) -> str:
-    return f"{bars} bars left"
+SECTIONS = ("build", "drop", "breakdown", "chorus")
+#: Sections added when the caller doesn't say: what a DJ skips to.
+DEFAULT_SECTIONS = ("drop", "breakdown", "chorus")
 
 
-def colour_for(comment: str, bars_left: Sequence[int]) -> str | None:
-    """The scheme's colour for a point: the last countdown red, the one before
-    it orange, earlier ones yellow."""
-    if comment in POINT_COLOURS:
-        return POINT_COLOURS[comment]
-    countdown = [bars_left_name(b) for b in sorted(set(bars_left))]  # smallest first
-    if comment in countdown:
-        return (
-            ("red", "orange")[countdown.index(comment)]
-            if countdown.index(comment) < 2
-            else "yellow"
-        )
+def _section(name: str, mood: str | None) -> tuple[str, str] | None:
+    """(section, point name) for a phrase name, or None."""
+    if name == "Up":
+        return "build", "Build"
+    if name == "Down":
+        return "breakdown", "Breakdown"
+    if name == "Chorus":
+        return ("drop", "Drop") if mood == "high" else ("chorus", "Chorus")
     return None
+
+
+def section_points(
+    phrases: Sequence[PhraseMark], mood: str | None, sections: Sequence[str]
+) -> list[tuple[int, str]]:
+    """(beat, name) at the start of each run of a wanted section phrase."""
+    out: list[tuple[int, str]] = []
+    seen: dict[str, int] = {}
+    prev = None
+    for p in phrases:
+        sec = _section(p.name, mood)
+        if sec is not None and p.name != prev and sec[0] in sections:
+            n = seen.get(sec[1], 0) + 1
+            seen[sec[1]] = n
+            out.append((p.beat, sec[1] if n == 1 else f"{sec[1]} {n}"))
+        prev = p.name
+    return out
 
 
 @dataclass(frozen=True)
@@ -128,6 +152,30 @@ class HotCuePlan:
     conflicts: list[tuple[int, NewCue, str]]
 
 
+#: Which points get a pad when there are more than eight (lower first).
+_PAD_TIER = {"Intro": 0, "Drop": 1, "Chorus": 1, "Outro": 2, "Breakdown": 3, "Intro end": 4}
+
+
+def _pad_rank(point: NewCue) -> tuple[int, int]:
+    role = role_of(point.comment)
+    if role is None:  # the countdown: last, nearest the end first
+        return (8, -point.ms)
+    repeat = point.comment != role
+    if role == "Build":
+        return (6 if not repeat else 7, point.ms)
+    if repeat:
+        return (5, point.ms)
+    return (_PAD_TIER[role], point.ms)
+
+
+def pick_for_pads(points: Sequence[NewCue], n: int = len(PADS)) -> list[NewCue]:
+    """At most `n` points, in time order: the Intro, the first Drop or Chorus,
+    the Outro, the first Breakdown and the Intro end first, then later
+    sections, builds and the countdown."""
+    ranked = sorted(points, key=_pad_rank)
+    return sorted(ranked[:n], key=lambda p: p.ms)
+
+
 def assign_pads(
     beat_ms: Sequence[int],
     points: Sequence[NewCue],
@@ -162,8 +210,12 @@ def plan_cues(
     *,
     bars_left: Sequence[int] = DEFAULT_BARS_LEFT,
     intro_end: bool = True,
+    mood: str | None = None,
+    sections: Sequence[str] = (),
+    scheme: Scheme | None = None,
 ) -> list[NewCue]:
-    """The memory cues to add, in time order."""
+    """The cues to add, in time order, coloured by `scheme` (None: uncoloured).
+    Mix points come before sections, so a section on a mix point is left out."""
     if not beat_ms or not phrases:
         return []
     last = len(beat_ms)
@@ -179,6 +231,7 @@ def plan_cues(
         wanted.append((phrases[o].beat, "Outro"))
     for bars in sorted(set(bars_left), reverse=True):
         wanted.append((end - bars * BEATS_PER_BAR, bars_left_name(bars)))
+    wanted += section_points(phrases, mood, sections)
 
     taken = [nearest_beat(beat_ms, ms) for ms in memory_cue_ms]
     out: list[NewCue] = []
@@ -188,7 +241,8 @@ def plan_cues(
         if any(abs(beat - b) < MIN_GAP_BEATS for b in taken):
             continue
         taken.append(beat)
-        out.append(NewCue(beat_ms[beat - 1], beat, comment, colour_for(comment, bars_left)))
+        colour = None if scheme is None else colour_for(comment, bars_left, scheme)
+        out.append(NewCue(beat_ms[beat - 1], beat, comment, colour))
     out.sort(key=lambda c: c.ms)
     return out
 

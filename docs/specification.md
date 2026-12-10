@@ -74,6 +74,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-34 | **Shopping lists and downloads, never the store itself** (maintainer's decision 2026-12-09, T37). TrackChat tells the user what to look for in any store or record pool (`find_upgrades`, `rank_artists`), and sorts out what they downloaded (`match_downloads`), then swaps better files in with a plan (`plan_upgrade_files`) or imports new ones (`plan_import`). It never searches, browses or downloads from a store. A swap is a rekordbox-edit `FolderPath` edit, one per track, so the track's row and everything attached to it stay. The plugin now carries twelve skills. | The maintainer asked for ZipDJ search and download. ZipDJ's terms (5.2) forbid "any automated system for the selection or downloading of files" on pain of losing the account, it offers no API, and its site refuses automated requests; Beatport and other pools have similar terms. The shopping list and the download matching are the useful parts and work for every store. Relinking keeps cues and history, which re-importing would lose. |
 | D-35 | **Memory cues from Rekordbox's phrase analysis, written like Rekordbox writes them** (maintainer's decisions 2026-12-10, T38). TrackChat reads each track's beat grid (`PQTZ`) and phrases (`PSSI`) with its own reader (§6.6), places memory cues by fixed rules (§9.18) and adds `djmdCue` rows plus `contentCue` JSON entries in the shape of a memory cue the maintainer set in Rekordbox (survey, "Cues"). Memory cues, not hot cues (the maintainer's choice): pads stay free. Outro cues at the Outro phrase and 32 and 16 bars before the end (the maintainer's choice). The fixture now copies the sampled tracks' `.DAT` and `.EXT` files (the maintainer agreed). The plugin now carries thirteen skills. | Rekordbox 7's own CUE Analysis (auto) does something similar, but the maintainer wanted visible rules, a preview and no overwriting. pyrekordbox 0.4.4 refuses whole Rekordbox 7 `.EXT` files (an unknown tag), so only the two tags are decoded. The analysis files' cue tags (`PCOB`, `PCO2`) are not written; Rekordbox reads cues from the database and rewrites those tags on export. |
 | D-36 | **Phrase cues as hot cues too, colour-coded, with replacement only per named track** (maintainer's decisions 2026-12-10, T39). `plan_phrase_cues` takes `cue_type` memory, hot or both. Hot cues go on pads in time order from A; a point with a hot cue within two beats keeps it (usually A on the intro). A pad holding another cue makes the track skip as `hot_cue_pads_taken` and is listed; the user decides track by track (the maintainer chose per track over one yes for all), and a second plan with `replace_hot_cues_on` removes and replaces those cues. Colours, the same on both cue types (the maintainer's choice): Intro green, Intro end aqua, 32 bars left orange, 16 bars left red, Outro purple; uncoloured cues with these names are coloured too. `plan_remove_cues` deletes cues by type, pad and comment on named tracks. | Hot cues are what DJs press; memory cues mark the waveform. Never overwriting a pad silently protects the maintainer's own cues. One colour per meaning makes the points recognisable on both. Colour numbers are community-reported (survey, "Cue colours"); the maintainer chose to use them over sampling. |
+| D-37 | **A choice of colour schemes, and cues at drops, breakdowns and choruses** (maintainer's request 2026-12-10, T40). There is no industry standard for cue colours, so TrackChat ships named schemes from published conventions: `mix_zones` (D-36's colours, the default), `energy` (Digital DJ Pool: red drop, purple breakdown), `sections` (Cursa: blue intro, red drop, green outro) and `club` (an Engine DJ community thread: yellow intro, red drop, green breakdown). `list_cue_colour_schemes` returns each as a Markdown table for the user to pick; tools take `colour_scheme`, and config `cue_colour_scheme` sets the default without a tool that writes config. `recolour=true` moves cues TrackChat named to the chosen scheme. Section points come from phrase names: a Chorus phrase of a high-mood track is a **Drop**, of a mid or low-mood track a **Chorus**; Down is a **Breakdown**, Up a **Build**; one point per run, numbered from the second. The maintainer's "downbeat sections" are read as Rekordbox's Down phrases; every phrase starts on a downbeat, so each cue sits on bar 1. Drops, breakdowns and choruses are on by default (`sections`), builds on request. Eight pads pick points by usefulness (Intro, first drop or chorus, Outro, first breakdown, Intro end, later sections, builds, the countdown), then go in time order. | Colour meanings differ between DJs, so the user chooses, but one scheme per library keeps a colour meaning one thing. Phrase names are Rekordbox's own analysis, so no new audio analysis is needed. Points that don't fit on pads stay available as memory cues. |
 
 ## 3. Architecture
 
@@ -234,6 +235,7 @@ change log); tests use it. Every key is optional:
 | `plan_ttl_minutes` | `15` | FR-51. |
 | `debug_log` | `false` | NFR-11. Writes a log file to `user_log_dir`. Only this log may contain paths or titles. |
 | `import_folder` | `~/Music/TrackChat Imports` | FR-90. Where `extract_zip` creates a folder per zip. |
+| `cue_colour_scheme` | `mix_zones` | FR-107. The cue colour scheme used when a call names none: `mix_zones`, `energy`, `sections` or `club`. |
 
 `get_library_status` reports the config path and whether writes are on,
 so Claude can tell the user how to enable them.
@@ -671,9 +673,10 @@ the only one that writes the Rekordbox library.
 
 | Tool | FR | Arguments | Notes |
 | --- | --- | --- | --- |
-| `get_phrases` (R) | FR-103 | `{track_id, bars_left?, intro_end=true, cue_type="memory"}` | Phrases (name, beat, time, bars), cues, `would_add` (with pad and colour) and `pads_taken`. |
-| `plan_phrase_cues` (P) | FR-104, FR-105 | `{track_ids?, query?, max_existing_cues=1, bars_left=[32,16], intro_end=true, cue_type="memory"\|"hot"\|"both", colours=true, replace_hot_cues_on?: [track_id]}` | No tracks or query: the whole collection. Tracks with more cues than `max_existing_cues` (null: no limit; not applied to `replace_hot_cues_on` tracks) skip as `has_cues`; others as `not_analysed`, `no_beat_grid`, `no_phrases`, `unreadable_analysis`, `no_change` or `hot_cue_pads_taken` (listed in a warning with each pad's cue; with `both`, the memory cues still go ahead). One commit: removals, recolours, then adds. Kind `cues`. |
+| `get_phrases` (R) | FR-103 | `{track_id, bars_left?, intro_end=true, cue_type="memory", sections?, colour_scheme?}` | Phrases (name, beat, time, bars), cues, `would_add` (with pad and colour) and `pads_taken`. |
+| `plan_phrase_cues` (P) | FR-104, FR-105, FR-107, FR-108 | `{track_ids?, query?, max_existing_cues=1, bars_left=[32,16], intro_end=true, cue_type="memory"\|"hot"\|"both", colours=true, replace_hot_cues_on?: [track_id], sections=["drop","breakdown","chorus"] (also "build"; [] for none), colour_scheme?, recolour=false}` | No tracks or query: the whole collection. Tracks with more cues than `max_existing_cues` (null: no limit; not applied to `replace_hot_cues_on` tracks) skip as `has_cues`; others as `not_analysed`, `no_beat_grid`, `no_phrases`, `unreadable_analysis`, `no_change` or `hot_cue_pads_taken` (listed in a warning with each pad's cue; with `both`, the memory cues still go ahead). One commit: removals, recolours, then adds. Kind `cues`. |
 | `plan_remove_cues` (P) | FR-106 | `{track_ids?, query?, cue_type="any"\|"hot"\|"memory", pads?: [A-H], comments?: [text]}` | One of `track_ids` or `query` is required. Every filter given must match; comments compare case-insensitively. Kind `cues`. |
+| `list_cue_colour_schemes` (R) | FR-107 | `{bars_left?}` | Each scheme's name, title, description, source, rows (point, colour) and `table` (Markdown), and `current` (config `cue_colour_scheme`). An unknown `colour_scheme` elsewhere is `INVALID_INPUT` naming the schemes. |
 
 ## 9. Core algorithms (`core/`, pure)
 
@@ -935,14 +938,28 @@ dropped; hot cues don't count. Each becomes a memory cue with the point's
 name as its comment, `InMsec` the beat's time and `InFrame = InMsec × 150 ÷
 1000` rounded down.
 
-**Hot cues (T39):** the same points, de-duplicated among themselves only,
-go on pads A, B, C, E… (Kinds 1, 2, 3, 5–9) in time order; points past H
-are left out. A point within 2 beats of an existing hot cue is covered
+**Sections (T40, D-37):** after the mix points, the start of each run of
+phrases named Up (**Build**), Down (**Breakdown**) or Chorus (**Drop** on a
+high-mood track, **Chorus** otherwise), for the sections asked for; the
+second run of a name is "Drop 2", and so on. Mix points come first, so a
+section within 2 beats of one is dropped.
+
+**Hot cues (T39):** the same points, de-duplicated among themselves only.
+With more than eight, eight are picked by tier: Intro; the first Drop or
+Chorus; Outro; the first Breakdown; Intro end; later Drops, Choruses and
+Breakdowns; the first Build; later Builds; the countdown, nearest the end
+first (time breaks ties). They go on pads A, B, C, E… (Kinds 1, 2, 3, 5–9)
+in time order. A point within 2 beats of an existing hot cue is covered
 and still uses up its pad. A pad holding another cue is a conflict.
 
-**Colours (D-36):** Intro green, Intro end aqua, Outro purple; of the
-`bars_left` points the smallest count is red, the next orange, earlier
-ones yellow. A memory cue's colour is `Color` 0–7 (pink, red, orange,
+**Colours (D-36, D-37):** from the chosen scheme (`core/cue_schemes.py`):
+one colour per point name (Intro, Intro end, Build, Drop, Breakdown,
+Chorus, Outro; numbered names share their name's colour) and three for the
+countdown: the smallest `bars_left` count, the next, and earlier ones.
+`mix_zones`: Intro green, Intro end aqua, Build yellow, Drop and Chorus
+pink, Breakdown blue, Outro purple, countdown red, orange, yellow. An
+existing cue with a TrackChat point name and no colour is coloured; with
+`recolour`, one whose colour differs from the scheme is too. A memory cue's colour is `Color` 0–7 (pink, red, orange,
 yellow, green, aqua, blue, purple) with `ColorTableIndex` 0; a hot cue's
 is `ColorTableIndex` (pink 45, red 42, orange 38, yellow 32, green 22,
 aqua 14, blue 1, purple 56) with `Color` -1 and `ActiveLoop` 0. Plain cues
@@ -1047,7 +1064,7 @@ skill being followed (requirements §1.7).
 | `usb` (FR-88, FR-89, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; `compare_usb` with a plugged-in stick; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
 | `new-music` (FR-94, FR-90–93) | `/trackchat:new-music <zip or "from Apple Music">` | Find the stage name (the one tag in My Tag section "Imported by", or ask); from a zip: `inspect_zip`, `extract_zip`, optionally `add_to_apple_music`; or `compare_apple_music`; then `plan_import` with `my_tags` and apply after confirmation. Imports Music's copy of each file. |
 | `shop` (FR-99–102) | `/trackchat:shop <"upgrades", "artists" or a downloads folder>` | Upgrade list (`find_upgrades`) or artists to follow (`rank_artists`) with search phrases for the store; after downloading, `match_downloads`, then `plan_upgrade_files` for upgrades and `plan_import` for new tracks, each applied after confirmation. Never searches or downloads from a store (D-34). |
-| `cues` (FR-103–106) | `/trackchat:cues <tracks or playlist>` | Agree cue type and tracks, optionally show one with `get_phrases`, `plan_phrase_cues`, go through taken pads track by track and re-plan with `replace_hot_cues_on`, apply after confirmation; `plan_remove_cues` only when asked. |
+| `cues` (FR-103–108) | `/trackchat:cues <tracks or playlist>` | Show the colour schemes as tables and let the user pick (`list_cue_colour_schemes`), agree cue type, sections and tracks, optionally show one with `get_phrases`, `plan_phrase_cues`, go through taken pads track by track and re-plan with `replace_hot_cues_on`, apply after confirmation; `plan_remove_cues` only when asked. |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
@@ -1240,6 +1257,7 @@ Every task ends with `make check` passing.
 | T37 | *Done 2026-12-10.* Store shopping: `find_upgrades`, `rank_artists`, `match_downloads`, `plan_upgrade_files`, the `shop` skill | FR-99–102, D-34 |
 | T38 | *Done 2026-12-10.* Phrase cues: `library/anlz.py`, `get_phrases`, `plan_phrase_cues`, the `cues` skill; the fixture copies analysis files; version 0.5.0 | FR-103, FR-104, D-35 |
 | T39 | Hot cues and colours from phrases, `replace_hot_cues_on`, `plan_remove_cues`; the fixture samples the newest cues | FR-105, FR-106, D-36 |
+| T40 | Colour schemes (`list_cue_colour_schemes`, `colour_scheme`, `recolour`, config `cue_colour_scheme`) and section cues at drops, breakdowns, choruses and builds | FR-107, FR-108, D-37 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -1296,6 +1314,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-99–102 | D-34, §8.6, §9.17, `shop` skill, T37 |
 | FR-103–104 | D-35, §6.6, §8.7, §9.18, `cues` skill, T38 |
 | FR-105–106 | D-36, §8.7, §9.18, `cues` skill, T39 |
+| FR-107–108 | D-37, §5, §8.7, §9.18, `cues` skill, T40 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |

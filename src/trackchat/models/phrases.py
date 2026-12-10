@@ -38,3 +38,29 @@ class TrackPhrases(BaseModel):
     #: Hot cues it would add on pads that already hold another cue: only with
     #: the user's yes for this track (replace_hot_cues_on).
     pads_taken: list[CueInfo] = []
+
+
+class SchemeRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    point: str  # Intro, Intro end, Build, Drop, Breakdown, Chorus, Outro, N bars left
+    colour: str
+
+
+class ColourScheme(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str  # pass as colour_scheme
+    title: str
+    description: str
+    source: str  # where the convention comes from
+    rows: list[SchemeRow]
+    table: str  # the rows as a Markdown table, to show the user as it is
+
+
+class ColourSchemes(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: Used when colour_scheme isn't given (config cue_colour_scheme).
+    current: str
+    schemes: list[ColourScheme]

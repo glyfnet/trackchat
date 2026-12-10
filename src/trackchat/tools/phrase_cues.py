@@ -1,11 +1,12 @@
-"""`get_phrases`, `plan_phrase_cues`, `plan_remove_cues` (spec §8.7, §9.18,
-FR-103 to FR-106, D-35, D-36).
+"""`get_phrases`, `plan_phrase_cues`, `plan_remove_cues`,
+`list_cue_colour_schemes` (spec §8.7, §9.18, FR-103 to FR-108, D-35 to D-37).
 
 The phrases come from Rekordbox's own analysis files, which TrackChat only
-reads. Cues are added to the database as memory cues, hot cues or both,
-coloured by the maintainer's scheme, like Rekordbox adds them; nothing on
-disk changes. Hot cues already on a pad are replaced only on tracks the user
-names after seeing them (D-36).
+reads. Cues are added to the database as memory cues, hot cues or both, at
+the mix points and the drops, breakdowns and choruses, coloured by the
+scheme the user picked, like Rekordbox adds them; nothing on disk changes.
+Hot cues already on a pad are replaced only on tracks the user names after
+seeing them (D-36).
 """
 
 from __future__ import annotations
@@ -15,15 +16,23 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from trackchat.config import ConfigState
+from trackchat.core import cue_schemes, phrase_cues
 from trackchat.core import cues as core_cues
-from trackchat.core import phrase_cues
 from trackchat.core.phrase_cues import PAD_LETTERS, NewCue, PhraseMark
 from trackchat.core.track import IndexedTrack
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.library import anlz, writes_prb
 from trackchat.library.reads import analysis_paths, cue_rows
 from trackchat.library.session import Library
-from trackchat.models.phrases import CueInfo, PhraseInfo, TrackPhrases
+from trackchat.models.phrases import (
+    ColourScheme,
+    ColourSchemes,
+    CueInfo,
+    PhraseInfo,
+    SchemeRow,
+    TrackPhrases,
+)
 from trackchat.models.plan import Change, Plan, Skip
 from trackchat.models.query import TrackQuery
 from trackchat.progress import step
@@ -59,13 +68,36 @@ def _check_bars(bars_left: Sequence[int]) -> list[int]:
 
 
 CueType = Literal["memory", "hot", "both"]
-POINT_NAMES = {"Intro", "Intro end", "Outro"}
+Section = Literal["build", "drop", "breakdown", "chorus"]
 
 
-def _is_point_name(comment: str) -> bool:
-    return comment in POINT_NAMES or (
-        comment.endswith(" bars left") and comment.split(" ", 1)[0].isdigit()
-    )
+def _sections(sections: Sequence[str] | None) -> list[str]:
+    return list(phrase_cues.DEFAULT_SECTIONS if sections is None else sections)
+
+
+def _scheme(state: ConfigState, name: str | None) -> cue_schemes.Scheme:
+    """The named scheme, else config's `cue_colour_scheme`, else the default."""
+    chosen = name or state.config.cue_colour_scheme
+    scheme = cue_schemes.get_scheme(chosen)
+    if scheme is None:
+        raise PluginError(
+            ErrorCode.INVALID_INPUT,
+            f"no colour scheme {chosen!r}; the schemes are {', '.join(cue_schemes.SCHEMES)}",
+        )
+    return scheme
+
+
+def _colour_name(c: core_cues.Cue) -> str | None:
+    """The colour an existing cue has, as a scheme colour name (None: other or none)."""
+    table = phrase_cues.HOT_CUE_COLOR if c.is_hot else phrase_cues.MEMORY_COLOR
+    number = c.colour if c.is_hot else c.color
+    return next((name for name, n in table.items() if n == number), None)
+
+
+def _target_colour(comment: str, bars: Sequence[int], scheme: cue_schemes.Scheme) -> str | None:
+    """The scheme's colour for an existing cue TrackChat named, or None."""
+    own = cue_schemes.parse_bars_left(comment)
+    return cue_schemes.colour_for(comment, [*bars, *([own] if own else [])], scheme)
 
 
 def _colour_number(kind: int, colour: str | None) -> int | None:
@@ -99,8 +131,10 @@ def _track_cues(
     cue_type: CueType,
     bars: Sequence[int],
     intro_end: bool,
-    colours: bool,
+    scheme: cue_schemes.Scheme | None,
     replace: bool,
+    sections: Sequence[str] = phrase_cues.DEFAULT_SECTIONS,
+    recolour: bool = False,
 ) -> TrackCues:
     out = TrackCues()
     if a.structure is None:
@@ -116,17 +150,22 @@ def _track_cues(
             memory_ms,
             bars_left=bars,
             intro_end=intro_end,
+            mood=a.structure.mood if a.structure else None,
+            sections=sections,
+            scheme=scheme,
         )
-        if colours:
-            return found
-        return [NewCue(c.ms, c.beat, c.comment, None) for c in found]
+        return found
 
     if cue_type in ("memory", "both"):
         out.add += [(0, c) for c in points([c.in_ms for c in existing if not c.is_hot])]
     if cue_type in ("hot", "both"):
         hot = [c for c in existing if c.is_hot and not c.is_loop]
         by_id = {c.id: c for c in existing}
-        pads = phrase_cues.assign_pads(beat_ms, points([]), [(c.id, c.kind, c.in_ms) for c in hot])
+        pads = phrase_cues.assign_pads(
+            beat_ms,
+            phrase_cues.pick_for_pads(points([])),
+            [(c.id, c.kind, c.in_ms) for c in hot],
+        )
         out.add += pads.add
         for kind, cue, old in pads.conflicts:
             if replace:
@@ -134,15 +173,13 @@ def _track_cues(
                 out.add.append((kind, cue))
             else:
                 out.conflicts.append((kind, cue, by_id[old]))
-    if colours:
+    if scheme is not None:
         gone = {c.id for c in out.remove}
         for c in existing:
-            if c.id in gone or c.coloured or not _is_point_name(c.comment):
+            if c.id in gone or c.is_loop or (c.coloured and not recolour):
                 continue
-            colour = phrase_cues.colour_for(c.comment, bars)
-            if colour is None and c.comment.endswith(" bars left"):
-                colour = phrase_cues.colour_for(c.comment, [int(c.comment.split(" ", 1)[0])])
-            if colour is not None:
+            colour = _target_colour(c.comment, bars, scheme)
+            if colour is not None and colour != _colour_name(c):
                 out.recolour.append((c, colour))
     out.add.sort(key=lambda kc: (kc[1].ms, kc[0]))
     return out
@@ -154,8 +191,11 @@ def get_phrases(
     bars_left: list[int] | None = None,
     intro_end: bool = True,
     cue_type: CueType = "memory",
+    sections: list[Section] | None = None,
+    colour_scheme: str | None = None,
 ) -> TrackPhrases:
     state = rt.load_config()
+    scheme = _scheme(state, colour_scheme)
     lib = rt.library(state)
     idx = lib.index()
     t = idx.by_id.get(track_id)
@@ -187,8 +227,9 @@ def get_phrases(
             cue_type=cue_type,
             bars=bars,
             intro_end=intro_end,
-            colours=True,
+            scheme=scheme,
             replace=False,
+            sections=_sections(sections),
         )
     return TrackPhrases(
         track=summary(t),
@@ -196,7 +237,12 @@ def get_phrases(
         mood=a.structure.mood if a is not None and a.structure is not None else None,
         phrases=phrases,
         cues=[
-            CueInfo(label=c.label, at=core_cues.position(c.in_ms), comment=c.comment)
+            CueInfo(
+                label=c.label,
+                at=core_cues.position(c.in_ms),
+                comment=c.comment,
+                colour=_colour_name(c) if c.coloured else None,
+            )
             for c in existing
         ],
         would_add=[
@@ -233,10 +279,18 @@ def plan_phrase_cues(
     cue_type: CueType = "memory",
     colours: bool = True,
     replace_hot_cues_on: list[str] | None = None,
+    sections: list[Section] | None = None,
+    colour_scheme: str | None = None,
+    recolour: bool = False,
 ) -> Plan:
-    """Cues at the intro, the end of the intro, the outro and N bars before the
-    end, from Rekordbox's phrase analysis (FR-104, FR-105)."""
+    """Cues at the intro, the end of the intro, the outro, N bars before the
+    end and the start of each drop, breakdown or chorus, from Rekordbox's
+    phrase analysis (FR-104, FR-105, FR-108), coloured by a scheme (FR-107)."""
     state = rt.load_config()
+    scheme = _scheme(state, colour_scheme)
+    if recolour and not colours:
+        raise PluginError(ErrorCode.INVALID_INPUT, "recolour needs colours on")
+    wanted_sections = _sections(sections)
     lib = rt.library(state)
     idx = lib.index()
     bars = _check_bars(bars_left if bars_left is not None else phrase_cues.DEFAULT_BARS_LEFT)
@@ -292,8 +346,10 @@ def plan_phrase_cues(
             cue_type=cue_type,
             bars=bars,
             intro_end=intro_end,
-            colours=colours,
+            scheme=scheme if colours else None,
             replace=t.id in replace,
+            sections=wanted_sections,
+            recolour=recolour,
         )
         if tc.conflicts:
             conflicts[t.id] = tc
@@ -366,10 +422,21 @@ def plan_phrase_cues(
             "track by track, which to replace, then plan again with replace_hot_cues_on: "
             + "; ".join(lines)
         )
-    if colours:
+    if cue_type in ("hot", "both"):
         warnings.append(
-            "Colours: Intro green, Intro end aqua, 32 bars left orange, 16 bars left red, Outro "
-            "purple. Uncoloured cues named like these are coloured too."
+            "With more than eight points, the pads go to the Intro, the first drop or chorus, "
+            "the Outro, the first breakdown and the Intro end first, then later sections, "
+            "builds and the countdown."
+        )
+    if colours:
+        rows = ", ".join(f"{point} {colour}" for point, colour in scheme.rows(bars))
+        warnings.append(
+            f"Colours ({scheme.title}): {rows}. "
+            + (
+                "Cues TrackChat named before are recoloured to this scheme."
+                if recolour
+                else "Uncoloured cues named like these are coloured too."
+            )
         )
     warnings.append("Rekordbox writes the new cues to a USB stick at its next export or sync.")
     reasons = Counter(s.reason for s in skipped if s.reason != "hot_cue_pads_taken")
@@ -396,7 +463,7 @@ def plan_phrase_cues(
         for tid, tc in planned.items()
         if tc.add
     }
-    recolour = {
+    colour_ops = {
         tid: {c.id: _colour_number(c.kind, colour) or 0 for c, colour in tc.recolour}
         for tid, tc in planned.items()
         if tc.recolour
@@ -404,7 +471,7 @@ def plan_phrase_cues(
 
     def run(db: Any) -> Outcome:
         writes_prb.remove_cues(db, remove)
-        writes_prb.set_cue_colours(db, recolour)
+        writes_prb.set_cue_colours(db, colour_ops)
         writes_prb.add_cues(db, add)
         return Outcome(len(planned))
 
@@ -500,4 +567,25 @@ def plan_remove_cues(
         engine="prb",
         run=lambda db: Outcome(writes_prb.remove_cues(db, remove)),
         warnings=warnings,
+    )
+
+
+def list_cue_colour_schemes(rt: Runtime, bars_left: list[int] | None = None) -> ColourSchemes:
+    """The colour schemes, each as a table, for the user to pick one (FR-107)."""
+    state = rt.load_config()
+    bars = _check_bars(bars_left or list(phrase_cues.DEFAULT_BARS_LEFT))
+    current = state.config.cue_colour_scheme
+    return ColourSchemes(
+        current=current if current in cue_schemes.SCHEMES else cue_schemes.DEFAULT_SCHEME,
+        schemes=[
+            ColourScheme(
+                name=s.name,
+                title=s.title,
+                description=s.description,
+                source=s.source,
+                rows=[SchemeRow(point=pt, colour=c) for pt, c in s.rows(bars)],
+                table=cue_schemes.table(s, bars),
+            )
+            for s in cue_schemes.SCHEMES.values()
+        ],
     )
