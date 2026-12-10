@@ -1,4 +1,4 @@
-.PHONY: setup fixture check lint format typecheck test test-unit docs icon
+.PHONY: setup fixture fixture-usb check lint format typecheck test test-unit docs icon
 
 # FIXTURE_ARGS, e.g. "--source /path/to/rekordbox --seed 2 -n 80" (spec §12.1)
 FIXTURE_ARGS ?=
@@ -9,6 +9,12 @@ setup:
 
 fixture:
 	uv run python scripts/make_fixture.py $(FIXTURE_ARGS)
+
+# USB_ARGS, e.g. "--volume /Volumes/MYSTICK" (spec §12.1, USB)
+USB_ARGS ?=
+
+fixture-usb:
+	uv run python scripts/make_usb_fixture.py $(USB_ARGS)
 
 lint:
 	uv run ruff check .

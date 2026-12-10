@@ -41,6 +41,10 @@ before changing behaviour, and cite the FR/NFR/D IDs a change implements.
   `source/`, a full encrypted copy). It is git-ignored and must never be committed, quoted in tests, or sent
   anywhere. Tests assert on structure and counts, not titles or paths
   (FR-72).
+- `tests/fixtures/usb/` is a copy of the maintainer's USB stick's database
+  files (`make fixture-usb`), under the same rules. Never open its SQLite
+  files (`exportLibrary.db`, `exportSyncCore.db`), there or on a stick:
+  that writes their WAL files. `export.pdb` is read as bytes.
 - Never open `tests/fixtures/source/` in place: opening a copy with
   pyrekordbox merges and deletes its WAL files. Copy it to a temp dir first.
 - Half the library's track rows are tombstones (`rb_local_deleted = 1`)

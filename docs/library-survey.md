@@ -402,6 +402,26 @@ skill tells the user.
   OneLibrary, and the OneLibrary key's derivation is disputed.
 - FAT32 holds files up to 4 GiB - 1; exFAT and HFS+ have no such limit.
 
+**Checked on the maintainer's stick (T33, 2026-12-10; Rekordbox 7.3,
+exFAT, 119 GB).** `PIONEER/rekordbox/` holds `export.pdb` (3.4 MB, 4096-byte
+pages, 20 tables), `exportExt.pdb`, `exportLibrary.db` with `-wal`/`-shm`
+(the WAL held more than the main file: copy all three) and
+`exportSyncCore.db` with `-wal`/`-shm` (new in the 7.3 sync). TrackChat's
+reader (`device/pdb.py`) decoded 2,721 tracks for 2,721 files under
+`/Contents`, 71 playlist tree rows (8 folders) and 11,340 entries, every
+entry pointing at a track and every parent present. Row slots are the low
+13 bits of the u32 at page offset 0x18; index pages have bit 0x40 in the
+flags byte at 0x1B. Keys are stored as Camelot names (`8A`), ratings 0 to 5,
+tempo ×100. Comments matched the library for 97% of tracks.
+
+- **File paths:** 62 of 2,721 `file_path` values matched the stick's file
+  names only after Unicode normalisation (NFC) and case folding: macOS
+  wrote accents decomposed, and exFAT ignores case. Compare folded, or let
+  the file system resolve the path.
+- **Playlists on the stick** use the library's own folder paths (a stick
+  playlist `Gigs/Friday` for the library's `Gigs/Friday`); 60 of the
+  stick's 63 playlists matched a library playlist by path.
+
 ## Implications for this project
 
 1. **One database layer.** Every read and write goes through one
