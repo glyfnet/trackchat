@@ -64,3 +64,33 @@ class ColourSchemes(BaseModel):
     #: Used when colour_scheme isn't given (config cue_colour_scheme).
     current: str
     schemes: list[ColourScheme]
+
+
+class HotCuePatternInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str  # pass as hot_cue_pattern
+    title: str
+    description: str
+    source: str  # the published guide it follows
+    table: str  # pad and what it holds, as a Markdown table to show as it is
+
+
+class HotCuePatterns(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current: str  # used when hot_cue_pattern isn't given
+    patterns: list[HotCuePatternInfo]
+
+
+class CueSettingsResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    config_path: str
+    hot_cue_pattern: str
+    colour_scheme: str
+    memory_cues: str  # every_phrase or sections
+    bars_left: list[int]
+    sections: list[str]  # for memory_cues "sections"
+    intro_end: bool
+    message: str

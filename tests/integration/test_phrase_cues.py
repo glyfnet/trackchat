@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 
 from trackchat.core.cue_schemes import role_of, split_name
-from trackchat.core.phrase_cues import HOT_CUE_COLOR, HOT_ROLES
+from trackchat.core.hot_cue_patterns import JUMP_ROLES as HOT_ROLES
+from trackchat.core.phrase_cues import HOT_CUE_COLOR
 from trackchat.errors import ErrorCode, PluginError
 from trackchat.runtime import Runtime
 from trackchat.tools import safety

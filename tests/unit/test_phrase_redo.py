@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from trackchat.config import Config, ConfigState
 from trackchat.core.cues import Cue
 from trackchat.library.anlz import Analysis, Beat, Phrase, Structure
-from trackchat.tools.phrase_cues import _track_cues
+from trackchat.tools.phrase_cues import _prefs, _track_cues
 
+PREFS = _prefs(ConfigState(Config(), Path("config.toml")))
 BEATS = [Beat((i % 4) + 1, 128.0, 50 + i * 469) for i in range(400)]
 EDM = Analysis(
     BEATS,
@@ -34,24 +38,13 @@ def test_redo_moves_trackchat_cues_and_keeps_the_users() -> None:
         _hot("bars", 3, 337, "16 bars left"),  # removed
         _hot("mine", 6, 300, "my vocal"),  # the user's own cue on E: never touched
     ]
-    tc = _track_cues(
-        EDM,
-        existing,
-        cue_type="hot",
-        bars=[32, 16],
-        intro_end=True,
-        scheme=None,
-        replace=False,
-        redo=True,
-    )
+    tc = _track_cues(EDM, existing, cue_type="hot", prefs=PREFS, colours=False, redo=True)
     assert sorted(c.id for c in tc.remove) == ["bars", "old"]
     assert {(k, c.comment) for k, c in tc.add} == {
-        (2, "Drop / Intro end"),  # the drop starts where the intro ends (D-40)
+        (2, "Drop"),  # the drop starts where the intro ends: named for the phrase (D-41)
         (5, "Drop 2"),
         (8, "Breakdown"),
         (9, "Outro"),
     }
-    plain = _track_cues(
-        EDM, existing, cue_type="hot", bars=[32, 16], intro_end=True, scheme=None, replace=False
-    )
-    assert plain.remove == [] and [c.comment for _, c, _ in plain.conflicts] == ["Drop / Intro end"]
+    plain = _track_cues(EDM, existing, cue_type="hot", prefs=PREFS, colours=False)
+    assert plain.remove == [] and [c.comment for _, c, _ in plain.conflicts] == ["Drop"]

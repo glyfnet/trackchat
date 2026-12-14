@@ -16,8 +16,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from trackchat.config import ConfigState
-from trackchat.core import cue_schemes, phrase_cues
+from trackchat import config
+from trackchat.config import ConfigState, CueSettings, MemoryCues
+from trackchat.core import cue_schemes, hot_cue_patterns, phrase_cues
 from trackchat.core import cues as core_cues
 from trackchat.core.phrase_cues import PAD_LETTERS, NewCue, PhraseMark
 from trackchat.core.track import IndexedTrack
@@ -29,6 +30,9 @@ from trackchat.models.phrases import (
     ColourScheme,
     ColourSchemes,
     CueInfo,
+    CueSettingsResult,
+    HotCuePatternInfo,
+    HotCuePatterns,
     PhraseInfo,
     SchemeRow,
     TrackPhrases,
@@ -68,16 +72,13 @@ def _check_bars(bars_left: Sequence[int]) -> list[int]:
 
 
 CueType = Literal["memory", "hot", "both"]
-Section = Literal["build", "drop", "breakdown", "chorus"]
-
-
-def _sections(sections: Sequence[str] | None) -> list[str]:
-    return list(phrase_cues.DEFAULT_SECTIONS if sections is None else sections)
+Section = Literal["verse", "build", "drop", "breakdown", "chorus", "bridge"]
 
 
 def _scheme(state: ConfigState, name: str | None) -> cue_schemes.Scheme:
-    """The named scheme, else config's `cue_colour_scheme`, else the default."""
-    chosen = name or state.config.cue_colour_scheme
+    """The named scheme, else config's `[cues] colour_scheme` or
+    `cue_colour_scheme`, else the default."""
+    chosen = name or state.config.cues.colour_scheme or state.config.cue_colour_scheme
     scheme = cue_schemes.get_scheme(chosen)
     if scheme is None:
         raise PluginError(
@@ -85,6 +86,62 @@ def _scheme(state: ConfigState, name: str | None) -> cue_schemes.Scheme:
             f"no colour scheme {chosen!r}; the schemes are {', '.join(cue_schemes.SCHEMES)}",
         )
     return scheme
+
+
+def _pattern(state: ConfigState, name: str | None) -> hot_cue_patterns.Pattern:
+    chosen = name or state.config.cues.hot_cue_pattern or hot_cue_patterns.DEFAULT_PATTERN
+    pattern = hot_cue_patterns.get_pattern(chosen)
+    if pattern is None:
+        raise PluginError(
+            ErrorCode.INVALID_INPUT,
+            f"no hot cue pattern {chosen!r}; the patterns are "
+            + ", ".join(hot_cue_patterns.PATTERNS),
+        )
+    return pattern
+
+
+@dataclass(frozen=True)
+class CuePrefs:
+    """What to add: the call's choices, else config's [cues] (FR-113, D-41)."""
+
+    pattern: hot_cue_patterns.Pattern
+    scheme: cue_schemes.Scheme
+    memory_cues: MemoryCues
+    bars: list[int]
+    sections: list[str]  # for memory_cues "sections"
+    intro_end: bool
+
+    @property
+    def memory_sections(self) -> list[str]:
+        return list(phrase_cues.SECTIONS) if self.memory_cues == "every_phrase" else self.sections
+
+
+def _prefs(
+    state: ConfigState,
+    *,
+    hot_cue_pattern: str | None = None,
+    colour_scheme: str | None = None,
+    memory_cues: MemoryCues | None = None,
+    bars_left: Sequence[int] | None = None,
+    sections: Sequence[str] | None = None,
+    intro_end: bool | None = None,
+) -> CuePrefs:
+    saved = state.config.cues
+    wanted = list(saved.sections if sections is None else sections)
+    unknown = [x for x in wanted if x not in phrase_cues.SECTIONS]
+    if unknown:
+        raise PluginError(
+            ErrorCode.INVALID_INPUT,
+            f"no section {unknown[0]!r}; the sections are {', '.join(phrase_cues.SECTIONS)}",
+        )
+    return CuePrefs(
+        pattern=_pattern(state, hot_cue_pattern),
+        scheme=_scheme(state, colour_scheme),
+        memory_cues=memory_cues or saved.memory_cues,
+        bars=_check_bars(saved.bars_left if bars_left is None else bars_left),
+        sections=wanted,
+        intro_end=saved.intro_end if intro_end is None else intro_end,
+    )
 
 
 def _colour_name(c: core_cues.Cue) -> str | None:
@@ -138,11 +195,9 @@ def _track_cues(
     existing: Sequence[core_cues.Cue],
     *,
     cue_type: CueType,
-    bars: Sequence[int],
-    intro_end: bool,
-    scheme: cue_schemes.Scheme | None,
-    replace: bool,
-    sections: Sequence[str] = phrase_cues.DEFAULT_SECTIONS,
+    prefs: CuePrefs,
+    colours: bool = True,
+    replace: bool = False,
     recolour: bool = False,
     redo: bool = False,
 ) -> TrackCues:
@@ -152,27 +207,30 @@ def _track_cues(
     beat_ms = [b.ms for b in a.beats]
     marks = _marks(a)
 
-    def points(memory_ms: Sequence[int], *, hot: bool = False) -> list[NewCue]:
-        found = phrase_cues.plan_cues(
+    scheme = prefs.scheme if colours else None
+    bars = prefs.bars
+
+    def points(memory_ms: Sequence[int], sections: Sequence[str]) -> list[NewCue]:
+        return phrase_cues.plan_cues(
             beat_ms,
             marks,
             a.structure.end_beat if a.structure else 0,
             memory_ms,
             bars_left=bars,
-            intro_end=intro_end,
-            hot=hot,
+            intro_end=prefs.intro_end,
             mood=a.structure.mood if a.structure else None,
             sections=sections,
             scheme=scheme,
         )
-        return found
 
     if cue_type in ("memory", "both"):
-        out.add += [(0, c) for c in points([c.in_ms for c in existing if not c.is_hot])]
+        memory_ms = [c.in_ms for c in existing if not c.is_hot]
+        out.add += [(0, c) for c in points(memory_ms, prefs.memory_sections)]
     if cue_type in ("hot", "both"):
         hot = [c for c in existing if c.is_hot and not c.is_loop]
         by_id = {c.id: c for c in existing}
-        layout = phrase_cues.layout_pads(points([], hot=True))
+        # Every phrase start is offered; the pattern picks (D-41).
+        layout = hot_cue_patterns.layout(prefs.pattern, points([], phrase_cues.SECTIONS))
         if redo:  # D-39: TrackChat's own hot cues are laid out again
             ours = [c for c in hot if _trackchat_name(c.comment)]
             in_place = {
@@ -209,19 +267,28 @@ def get_phrases(
     rt: Runtime,
     track_id: str,
     bars_left: list[int] | None = None,
-    intro_end: bool = True,
+    intro_end: bool | None = None,
     cue_type: CueType = "memory",
     sections: list[Section] | None = None,
     colour_scheme: str | None = None,
+    hot_cue_pattern: str | None = None,
+    memory_cues: MemoryCues | None = None,
 ) -> TrackPhrases:
     state = rt.load_config()
-    scheme = _scheme(state, colour_scheme)
+    prefs = _prefs(
+        state,
+        hot_cue_pattern=hot_cue_pattern,
+        colour_scheme=colour_scheme,
+        memory_cues=memory_cues,
+        bars_left=bars_left,
+        sections=sections,
+        intro_end=intro_end,
+    )
     lib = rt.library(state)
     idx = lib.index()
     t = idx.by_id.get(track_id)
     if t is None:
         raise PluginError(ErrorCode.NOT_FOUND, f"no track with ID {track_id}")
-    bars = _check_bars(bars_left or list(phrase_cues.DEFAULT_BARS_LEFT))
     a = _analysis(lib, track_id)
     existing = sorted(cue_rows(lib.db(), [track_id]), key=lambda c: c.in_ms)
     phrases: list[PhraseInfo] = []
@@ -245,11 +312,7 @@ def get_phrases(
             a,
             existing,
             cue_type=cue_type,
-            bars=bars,
-            intro_end=intro_end,
-            scheme=scheme,
-            replace=False,
-            sections=_sections(sections),
+            prefs=prefs,
         )
     return TrackPhrases(
         track=summary(t),
@@ -286,7 +349,8 @@ def get_phrases(
 
 def _describe(kind: int, c: NewCue) -> str:
     colour = f" ({c.colour})" if c.colour else ""
-    return f"+ {_label(kind)} {c.comment}{colour} at {core_cues.position(c.ms)}"
+    also = f" [also {', '.join(c.also)}]" if c.also else ""
+    return f"+ {_label(kind)} {c.comment}{colour}{also} at {core_cues.position(c.ms)}"
 
 
 def plan_phrase_cues(
@@ -295,7 +359,7 @@ def plan_phrase_cues(
     query: TrackQuery | None = None,
     max_existing_cues: int | None = 1,
     bars_left: list[int] | None = None,
-    intro_end: bool = True,
+    intro_end: bool | None = None,
     cue_type: CueType = "memory",
     colours: bool = True,
     replace_hot_cues_on: list[str] | None = None,
@@ -303,18 +367,27 @@ def plan_phrase_cues(
     colour_scheme: str | None = None,
     recolour: bool = False,
     redo_hot_cues: bool = False,
+    hot_cue_pattern: str | None = None,
+    memory_cues: MemoryCues | None = None,
 ) -> Plan:
     """Cues at the intro, the end of the intro, the outro, N bars before the
     end and the start of each drop, breakdown or chorus, from Rekordbox's
     phrase analysis (FR-104, FR-105, FR-108), coloured by a scheme (FR-107)."""
     state = rt.load_config()
-    scheme = _scheme(state, colour_scheme)
+    prefs = _prefs(
+        state,
+        hot_cue_pattern=hot_cue_pattern,
+        colour_scheme=colour_scheme,
+        memory_cues=memory_cues,
+        bars_left=bars_left,
+        sections=sections,
+        intro_end=intro_end,
+    )
+    scheme, bars = prefs.scheme, prefs.bars
     if recolour and not colours:
         raise PluginError(ErrorCode.INVALID_INPUT, "recolour needs colours on")
-    wanted_sections = _sections(sections)
     lib = rt.library(state)
     idx = lib.index()
-    bars = _check_bars(bars_left if bars_left is not None else phrase_cues.DEFAULT_BARS_LEFT)
     if max_existing_cues is not None and max_existing_cues < 0:
         raise PluginError(ErrorCode.INVALID_INPUT, "max_existing_cues is 0 or more")
     replace = set(replace_hot_cues_on or [])
@@ -367,11 +440,9 @@ def plan_phrase_cues(
             a,
             existing[t.id],
             cue_type=cue_type,
-            bars=bars,
-            intro_end=intro_end,
-            scheme=scheme if colours else None,
+            prefs=prefs,
+            colours=colours,
             replace=t.id in replace,
-            sections=wanted_sections,
             recolour=recolour,
             redo=redo_hot_cues,
         )
@@ -417,17 +488,23 @@ def plan_phrase_cues(
 
     warnings = []
     if cue_type in ("memory", "both"):
+        what = (
+            "every phrase change"
+            if prefs.memory_cues == "every_phrase"
+            else "the mix points and " + ", ".join(prefs.sections)
+        )
         warnings.append(
-            "Memory cue points within two beats of a memory cue the track already has are left out."
+            f"Memory cues at {what}, plus the countdown. Each cue is named for the phrase that "
+            "starts there; a bar point on a phrase start takes the phrase's name ([also ...]). "
+            "Points within two beats of a memory cue the track already has are left out."
         )
     if cue_type in ("hot", "both"):
         warnings.append(
-            "Hot cues only go where you jump to, on fixed pads: A Intro, B first drop or "
-            "chorus, C first breakdown, D second drop or chorus, E and F the last drops or "
-            "choruses, G last breakdown, H Outro; empty pads C to F take other drops, "
-            "breakdowns, then builds. The Intro end and the countdown are memory cues only. A "
-            "point with a hot cue within two beats keeps that cue; a pad holding another cue "
-            "is never changed unless the track is in replace_hot_cues_on"
+            f"Hot cues follow the pattern {prefs.pattern.title}: "
+            + "; ".join(f"{pad} {what}" for pad, what in prefs.pattern.rows)
+            + ". A point used once leaves later pads it would fill empty. A point with a hot "
+            "cue within two beats keeps that cue; a pad holding another cue is never changed "
+            "unless the track is in replace_hot_cues_on"
             + (
                 ", and redo_hot_cues removes TrackChat-named hot cues that aren't in this layout."
                 if redo_hot_cues
@@ -604,8 +681,8 @@ def plan_remove_cues(
 def list_cue_colour_schemes(rt: Runtime, bars_left: list[int] | None = None) -> ColourSchemes:
     """The colour schemes, each as a table, for the user to pick one (FR-107)."""
     state = rt.load_config()
-    bars = _check_bars(bars_left or list(phrase_cues.DEFAULT_BARS_LEFT))
-    current = state.config.cue_colour_scheme
+    bars = _check_bars(bars_left or state.config.cues.bars_left)
+    current = state.config.cues.colour_scheme or state.config.cue_colour_scheme
     return ColourSchemes(
         current=current if current in cue_schemes.SCHEMES else cue_schemes.DEFAULT_SCHEME,
         schemes=[
@@ -620,3 +697,86 @@ def list_cue_colour_schemes(rt: Runtime, bars_left: list[int] | None = None) -> 
             for s in cue_schemes.SCHEMES.values()
         ],
     )
+
+
+def list_hot_cue_patterns(rt: Runtime) -> HotCuePatterns:
+    """The hot cue patterns from published guides, each as a table (FR-112)."""
+    state = rt.load_config()
+    current = state.config.cues.hot_cue_pattern or hot_cue_patterns.DEFAULT_PATTERN
+    return HotCuePatterns(
+        current=current
+        if current in hot_cue_patterns.PATTERNS
+        else hot_cue_patterns.DEFAULT_PATTERN,
+        patterns=[
+            HotCuePatternInfo(
+                name=p.name,
+                title=p.title,
+                description=p.description,
+                source=p.source,
+                table=hot_cue_patterns.table(p),
+            )
+            for p in hot_cue_patterns.PATTERNS.values()
+        ],
+    )
+
+
+def _settings_result(state: ConfigState, message: str) -> CueSettingsResult:
+    c = state.config.cues
+    return CueSettingsResult(
+        config_path=str(state.path),
+        hot_cue_pattern=c.hot_cue_pattern or hot_cue_patterns.DEFAULT_PATTERN,
+        colour_scheme=c.colour_scheme or state.config.cue_colour_scheme,
+        memory_cues=c.memory_cues,
+        bars_left=list(c.bars_left),
+        sections=list(c.sections),
+        intro_end=c.intro_end,
+        message=message,
+    )
+
+
+def get_cue_settings(rt: Runtime) -> CueSettingsResult:
+    """The cue settings every chat uses: config.toml's [cues] (FR-113)."""
+    state = rt.load_config()
+    return _settings_result(state, "Saved settings; a call's own arguments override them.")
+
+
+def save_cue_settings(
+    rt: Runtime,
+    hot_cue_pattern: str | None = None,
+    colour_scheme: str | None = None,
+    memory_cues: MemoryCues | None = None,
+    bars_left: list[int] | None = None,
+    sections: list[Section] | None = None,
+    intro_end: bool | None = None,
+) -> CueSettingsResult:
+    """Save cue settings in config.toml's [cues] for every chat (FR-113, D-41).
+    Only the settings given change. Never the library, writes or other settings."""
+    state = rt.load_config()
+    if state.problem:
+        raise PluginError(
+            ErrorCode.INVALID_INPUT,
+            f"{state.path}: {state.problem}. The user must fix the file first",
+        )
+    prefs = _prefs(  # checks every name before anything is saved
+        state,
+        hot_cue_pattern=hot_cue_pattern,
+        colour_scheme=colour_scheme,
+        memory_cues=memory_cues,
+        bars_left=bars_left,
+        sections=sections,
+        intro_end=intro_end,
+    )
+    old = state.config.cues
+    new = CueSettings(
+        hot_cue_pattern=prefs.pattern.name if hot_cue_pattern else old.hot_cue_pattern,
+        colour_scheme=prefs.scheme.name if colour_scheme else old.colour_scheme,
+        memory_cues=prefs.memory_cues,
+        bars_left=prefs.bars,
+        sections=prefs.sections,
+        intro_end=prefs.intro_end,
+    )
+    try:
+        saved = config.save_cue_settings(rt.data_dir, new)
+    except (OSError, ValueError) as exc:
+        raise PluginError(ErrorCode.WRITE_FAILED, f"config.toml was not changed: {exc}") from exc
+    return _settings_result(saved, "Saved: every chat now uses these cue settings.")

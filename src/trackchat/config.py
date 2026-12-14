@@ -12,6 +12,7 @@ import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from platformdirs import user_data_dir
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -19,6 +20,27 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 APP_NAME = "trackchat"
 #: Overrides the data folder (tests, or users who want it elsewhere).
 DATA_DIR_ENV = "TRACKCHAT_DATA_DIR"
+
+
+MemoryCues = Literal["every_phrase", "sections"]
+CUE_SECTIONS = ("verse", "build", "drop", "breakdown", "chorus", "bridge")
+
+
+class CueSettings(BaseModel):
+    """`[cues]` in config.toml: the user's cue choices for every chat (FR-113, D-41).
+
+    Names of schemes and patterns are checked where they are used, so a typo
+    here never turns writes off."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    hot_cue_pattern: str | None = None  # None: hot_cue_patterns.DEFAULT_PATTERN
+    colour_scheme: str | None = None  # None: cue_colour_scheme, else the default
+    memory_cues: MemoryCues = "every_phrase"
+    bars_left: list[int] = Field(default=[32, 16], max_length=8)
+    #: For memory_cues "sections".
+    sections: list[str] = Field(default=["build", "drop", "breakdown", "chorus"])
+    intro_end: bool = True
 
 
 class Config(BaseModel):
@@ -36,6 +58,7 @@ class Config(BaseModel):
     import_folder: str | None = None
     #: The cue colour scheme used when a call doesn't name one (FR-107).
     cue_colour_scheme: str = "mix_zones"
+    cues: CueSettings = CueSettings()
 
 
 @dataclass(frozen=True)
@@ -114,4 +137,61 @@ def set_writes_enabled(data_dir: Path, on: bool) -> ConfigState:
         else:
             path.write_text(old, encoding="utf-8")
         raise ValueError(f"could not set writes_enabled in {path}; the file was left as it was")
+    return after
+
+
+_TABLE = re.compile(r"^[ \t]*\[([^\]]+)\][ \t]*(#.*)?$")
+
+
+def _toml_value(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    raise TypeError(f"no TOML for {value!r}")
+
+
+def _without_cues_table(text: str) -> str:
+    out: list[str] = []
+    skipping = False
+    for line in text.splitlines(keepends=True):
+        m = _TABLE.match(line)
+        if m:
+            skipping = m.group(1).strip() == "cues"
+        if not skipping:
+            out.append(line)
+    return "".join(out).rstrip("\n") + ("\n" if out else "")
+
+
+def save_cue_settings(data_dir: Path, settings: CueSettings) -> ConfigState:
+    """Replace the `[cues]` table in config.toml, keeping every other line
+    (D-41). Writes and the other settings can't change here: a result that
+    differs anywhere but `cues` is undone, as is one that doesn't parse."""
+    state = load_config(data_dir)
+    if state.problem:
+        raise ValueError(f"{state.path}: {state.problem}. Fix the file first.")
+    path = state.path
+    old = path.read_text(encoding="utf-8") if path.exists() else None
+    table = "[cues]\n" + "".join(
+        f"{key} = {_toml_value(value)}\n"
+        for key, value in settings.model_dump(exclude_none=True).items()
+    )
+    base = _without_cues_table(old or "")
+    new = (base + "\n" if base else "") + table
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(new, encoding="utf-8")
+    os.replace(tmp, path)
+    after = load_config(data_dir)
+    same_rest = after.config.model_copy(update={"cues": state.config.cues}) == state.config
+    if after.problem or after.config.cues != settings or not same_rest:
+        if old is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(old, encoding="utf-8")
+        raise ValueError(f"could not save the cue settings in {path}; the file was left as it was")
     return after

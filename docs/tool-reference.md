@@ -23,6 +23,7 @@ that token after the user agrees (spec §10).
 | [`extract_zip`](#extract_zip) | writes |
 | [`find_compatible_tracks`](#find_compatible_tracks) | read-only |
 | [`find_upgrades`](#find_upgrades) | read-only |
+| [`get_cue_settings`](#get_cue_settings) | read-only |
 | [`get_history_tracks`](#get_history_tracks) | read-only |
 | [`get_library_stats`](#get_library_stats) | read-only |
 | [`get_library_status`](#get_library_status) | read-only |
@@ -34,6 +35,7 @@ that token after the user agrees (spec §10).
 | [`list_changes`](#list_changes) | read-only |
 | [`list_cue_colour_schemes`](#list_cue_colour_schemes) | read-only |
 | [`list_history`](#list_history) | read-only |
+| [`list_hot_cue_patterns`](#list_hot_cue_patterns) | read-only |
 | [`list_my_tags`](#list_my_tags) | read-only |
 | [`list_playlists`](#list_playlists) | read-only |
 | [`list_values`](#list_values) | read-only |
@@ -54,6 +56,7 @@ that token after the user agrees (spec §10).
 | [`plan_track_edit`](#plan_track_edit) | read-only |
 | [`plan_upgrade_files`](#plan_upgrade_files) | read-only |
 | [`rank_artists`](#rank_artists) | read-only |
+| [`save_cue_settings`](#save_cue_settings) | writes |
 | [`search_tracks`](#search_tracks) | read-only |
 
 ## add_to_apple_music
@@ -5067,6 +5070,86 @@ Output:
 
 </details>
 
+## get_cue_settings
+
+The cue settings every chat uses (config.toml [cues]): hot cue pattern, colour scheme, memory_cues (every_phrase or sections), bars_left, sections, intro_end.
+
+Returns `CueSettingsResult`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {},
+  "title": "get_cue_settingsArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "bars_left": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Bars Left",
+      "type": "array"
+    },
+    "colour_scheme": {
+      "title": "Colour Scheme",
+      "type": "string"
+    },
+    "config_path": {
+      "title": "Config Path",
+      "type": "string"
+    },
+    "hot_cue_pattern": {
+      "title": "Hot Cue Pattern",
+      "type": "string"
+    },
+    "intro_end": {
+      "title": "Intro End",
+      "type": "boolean"
+    },
+    "memory_cues": {
+      "title": "Memory Cues",
+      "type": "string"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "sections": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Sections",
+      "type": "array"
+    }
+  },
+  "required": [
+    "config_path",
+    "hot_cue_pattern",
+    "colour_scheme",
+    "memory_cues",
+    "bars_left",
+    "sections",
+    "intro_end",
+    "message"
+  ],
+  "title": "CueSettingsResult",
+  "type": "object"
+}
+```
+
+</details>
+
 ## get_history_tracks
 
 The tracks played in one history session, in play order. session is an ID from list_history, the session's exact name, or a date (YYYY-MM-DD) when only one session is on that day.
@@ -6044,16 +6127,18 @@ Output:
 
 ## get_phrases
 
-A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bridge, Outro, with start time and length in bars), its cues, the cues plan_phrase_cues would add for cue_type, sections and colour_scheme, and pads_taken: hot cues it would put on pads that already hold another cue.
+A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bridge, Outro, with start time and length in bars), its cues, the cues plan_phrase_cues would add (same arguments; unset ones come from the saved cue settings), and pads_taken: hot cues it would put on pads that hold another cue.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `track_id` | string | yes | |
 | `bars_left` | list[integer] or null |  | `null` |
-| `intro_end` | boolean |  | `true` |
+| `intro_end` | boolean or null |  | `null` |
 | `cue_type` | "memory" \\| "hot" \\| "both" |  | `"memory"` |
-| `sections` | list["build" \\| "drop" \\| "breakdown" \\| "chorus"] or null |  | `null` |
+| `sections` | list["verse" \\| "build" \\| "drop" \\| "breakdown" \\| "chorus" \\| "bridge"] or null |  | `null` |
 | `colour_scheme` | string or null |  | `null` |
+| `hot_cue_pattern` | string or null |  | `null` |
+| `memory_cues` | "every_phrase" \\| "sections" or null |  | `null` |
 
 Returns `TrackPhrases`.
 
@@ -6101,20 +6186,57 @@ Input:
       "title": "Cue Type",
       "type": "string"
     },
+    "hot_cue_pattern": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Hot Cue Pattern"
+    },
     "intro_end": {
-      "default": true,
-      "title": "Intro End",
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Intro End"
+    },
+    "memory_cues": {
+      "anyOf": [
+        {
+          "enum": [
+            "every_phrase",
+            "sections"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Memory Cues"
     },
     "sections": {
       "anyOf": [
         {
           "items": {
             "enum": [
+              "verse",
               "build",
               "drop",
               "breakdown",
-              "chorus"
+              "chorus",
+              "bridge"
             ],
             "type": "string"
           },
@@ -7487,6 +7609,89 @@ Output:
     "sessions"
   ],
   "title": "HistoryList",
+  "type": "object"
+}
+```
+
+</details>
+
+## list_hot_cue_patterns
+
+The hot cue patterns, each from a published hot cue guide: which pad holds which point (intro, drops, breakdowns, outro...), as a Markdown table to show as it is, with its source; and current, the pattern used when hot_cue_pattern isn't given. Let the user pick, then offer save_cue_settings.
+
+Returns `HotCuePatterns`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {},
+  "title": "list_hot_cue_patternsArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "$defs": {
+    "HotCuePatternInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "description",
+        "source",
+        "table"
+      ],
+      "title": "HotCuePatternInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "current": {
+      "title": "Current",
+      "type": "string"
+    },
+    "patterns": {
+      "items": {
+        "$ref": "#/$defs/HotCuePatternInfo"
+      },
+      "title": "Patterns",
+      "type": "array"
+    }
+  },
+  "required": [
+    "current",
+    "patterns"
+  ],
+  "title": "HotCuePatterns",
   "type": "object"
 }
 ```
@@ -11126,7 +11331,7 @@ Output:
 
 ## plan_phrase_cues
 
-Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless intro_end=false), Outro, bars_left bars before the end (default 32 and 16) and the start of each run of a section in sections (default build, drop, breakdown, chorus; [] for none): Drop is a Chorus phrase of a high-mood (EDM) track, Chorus one of a mid or low-mood track, Breakdown a Down phrase, Build an Up phrase. As memory cues (every point), hot cues (only places to jump to, fixed pads: A Intro, B first drop or chorus, C first breakdown, D second drop or chorus, E-F last drops or choruses, G last breakdown, H Outro; empty C-F take other sections; never the Intro end or countdown) or both. redo_hot_cues=true removes TrackChat-named hot cues not in this layout (for example old countdown hot cues) and lays them out again. Coloured by colour_scheme (a name from list_cue_colour_schemes; default config cue_colour_scheme), or colours=false for none; uncoloured cues with these names get coloured too, and with recolour=true coloured ones are changed to the scheme. Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on to replace them. Show the plan, then apply_plan.
+Preview adding cues from Rekordbox's phrase analysis. Unset arguments come from the saved cue settings (get_cue_settings). Memory cues: memory_cues every_phrase (a cue at every phrase change) or sections (the Intro, Intro end and Outro plus the sections listed), plus bars_left bars before the end. Each cue is named for the phrase that starts there (Drop for a Chorus of a high-mood track, Chorus otherwise, Breakdown for Down, Build for Up, Verse, Bridge); a bar point on a phrase start takes the phrase's name. Hot cues: on the pads of hot_cue_pattern (list_hot_cue_patterns). Coloured by colour_scheme (list_cue_colour_schemes), or colours=false for none; uncoloured TrackChat cues get coloured too, and with recolour=true coloured ones are changed to the scheme. redo_hot_cues=true removes TrackChat-named hot cues not in the pattern and lays them out again. Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on. Show the plan, then apply_plan.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -11134,14 +11339,16 @@ Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless
 | `query` | TrackQuery or null |  | `null` |
 | `max_existing_cues` | integer or null |  | `1` |
 | `bars_left` | list[integer] or null |  | `null` |
-| `intro_end` | boolean |  | `true` |
+| `intro_end` | boolean or null |  | `null` |
 | `cue_type` | "memory" \\| "hot" \\| "both" |  | `"memory"` |
 | `colours` | boolean |  | `true` |
 | `replace_hot_cues_on` | list[string] or null |  | `null` |
-| `sections` | list["build" \\| "drop" \\| "breakdown" \\| "chorus"] or null |  | `null` |
+| `sections` | list["verse" \\| "build" \\| "drop" \\| "breakdown" \\| "chorus" \\| "bridge"] or null |  | `null` |
 | `colour_scheme` | string or null |  | `null` |
 | `recolour` | boolean |  | `false` |
 | `redo_hot_cues` | boolean |  | `false` |
+| `hot_cue_pattern` | string or null |  | `null` |
+| `memory_cues` | "every_phrase" \\| "sections" or null |  | `null` |
 
 Returns `Plan`.
 
@@ -11623,10 +11830,29 @@ Input:
       "title": "Cue Type",
       "type": "string"
     },
+    "hot_cue_pattern": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Hot Cue Pattern"
+    },
     "intro_end": {
-      "default": true,
-      "title": "Intro End",
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Intro End"
     },
     "max_existing_cues": {
       "anyOf": [
@@ -11639,6 +11865,22 @@ Input:
       ],
       "default": 1,
       "title": "Max Existing Cues"
+    },
+    "memory_cues": {
+      "anyOf": [
+        {
+          "enum": [
+            "every_phrase",
+            "sections"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Memory Cues"
     },
     "query": {
       "anyOf": [
@@ -11681,10 +11923,12 @@ Input:
         {
           "items": {
             "enum": [
+              "verse",
               "build",
               "drop",
               "breakdown",
-              "chorus"
+              "chorus",
+              "bridge"
             ],
             "type": "string"
           },
@@ -16690,6 +16934,186 @@ Output:
     "scope_echo"
   ],
   "title": "ArtistList",
+  "type": "object"
+}
+```
+
+</details>
+
+## save_cue_settings
+
+Save the user's cue choices in config.toml [cues] so every chat uses them. Only the settings given change. It never changes the library, writes or any other setting. Call only with choices the user made or agreed to.
+
+| Parameter | Type | Required | Default |
+| --- | --- | --- | --- |
+| `hot_cue_pattern` | string or null |  | `null` |
+| `colour_scheme` | string or null |  | `null` |
+| `memory_cues` | "every_phrase" \\| "sections" or null |  | `null` |
+| `bars_left` | list[integer] or null |  | `null` |
+| `sections` | list["verse" \\| "build" \\| "drop" \\| "breakdown" \\| "chorus" \\| "bridge"] or null |  | `null` |
+| `intro_end` | boolean or null |  | `null` |
+
+Returns `CueSettingsResult`.
+
+<details><summary>JSON Schemas</summary>
+
+Input:
+
+```json
+{
+  "properties": {
+    "bars_left": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Bars Left"
+    },
+    "colour_scheme": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Colour Scheme"
+    },
+    "hot_cue_pattern": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Hot Cue Pattern"
+    },
+    "intro_end": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Intro End"
+    },
+    "memory_cues": {
+      "anyOf": [
+        {
+          "enum": [
+            "every_phrase",
+            "sections"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Memory Cues"
+    },
+    "sections": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [
+              "verse",
+              "build",
+              "drop",
+              "breakdown",
+              "chorus",
+              "bridge"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sections"
+    }
+  },
+  "title": "save_cue_settingsArguments",
+  "type": "object"
+}
+```
+
+Output:
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "bars_left": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Bars Left",
+      "type": "array"
+    },
+    "colour_scheme": {
+      "title": "Colour Scheme",
+      "type": "string"
+    },
+    "config_path": {
+      "title": "Config Path",
+      "type": "string"
+    },
+    "hot_cue_pattern": {
+      "title": "Hot Cue Pattern",
+      "type": "string"
+    },
+    "intro_end": {
+      "title": "Intro End",
+      "type": "boolean"
+    },
+    "memory_cues": {
+      "title": "Memory Cues",
+      "type": "string"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "sections": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Sections",
+      "type": "array"
+    }
+  },
+  "required": [
+    "config_path",
+    "hot_cue_pattern",
+    "colour_scheme",
+    "memory_cues",
+    "bars_left",
+    "sections",
+    "intro_end",
+    "message"
+  ],
+  "title": "CueSettingsResult",
   "type": "object"
 }
 ```

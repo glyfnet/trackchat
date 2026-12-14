@@ -7,13 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from trackchat.core.cue_schemes import SCHEMES, colour_for, role_of, table
+from trackchat.core.cue_schemes import SCHEMES, colour_for, role_of
+from trackchat.core.cue_schemes import table as scheme_table
+from trackchat.core.hot_cue_patterns import PATTERNS, layout, table
 from trackchat.core.phrase_cues import (
+    SECTIONS,
     NewCue,
     PhraseMark,
     assign_pads,
     frames,
-    layout_pads,
     plan_cues,
     section_points,
 )
@@ -102,7 +104,7 @@ def test_plan_cues_points() -> None:
     got = plan_cues(MS, MARKS, 400)
     assert [(c.beat, c.comment) for c in got] == [
         (1, "Intro"),
-        (65, "Intro end"),
+        (65, "Build"),  # the Intro end, named for the Up phrase that starts there (D-41)
         (272, "32 bars left"),
         (336, "16 bars left"),
         (385, "Outro"),
@@ -116,7 +118,7 @@ def test_plan_cues_skips_near_existing_memory_cues_and_options() -> None:
     assert [c.comment for c in got] == ["8 bars left", "Outro"]  # no Intro, no Intro end
     # 16 bars left falls on the Outro: kept once.
     same = plan_cues(MS, [*MARKS[:3], PhraseMark(337, "Outro")], 401, bars_left=[16])
-    assert [c.comment for c in same] == ["Intro", "Intro end", "Outro"]
+    assert [c.comment for c in same] == ["Intro", "Build", "Outro"]
     assert plan_cues([], MARKS, 400) == [] and plan_cues(MS, [], 400) == []
 
 
@@ -131,14 +133,14 @@ def test_colour_scheme() -> None:
     got = {c.comment: c.colour for c in plan_cues(MS, MARKS, 400, scheme=mix)}
     assert got == {
         "Intro": "green",
-        "Intro end": "aqua",
+        "Build": "yellow",
         "32 bars left": "orange",
         "16 bars left": "red",
         "Outro": "purple",
     }
     assert colour_for("64 bars left", [64, 32, 16], mix) == "yellow"
-    assert colour_for("8 bars left", [32, 16], mix) == "red"  # nearer than any given
-    assert colour_for("Verse 1", [32, 16], mix) is None
+    assert colour_for("4 bars left", [32, 16], mix) == "red"  # nearer than any given
+    assert colour_for("Solo", [32, 16], mix) is None
     assert colour_for("Drop 3", [32, 16], SCHEMES["energy"]) == "red"
 
 
@@ -150,7 +152,7 @@ def test_every_scheme_is_complete() -> None:
             c in ("pink", "red", "orange", "yellow", "green", "aqua", "blue", "purple")
             for _, c in rows
         )
-        assert table(s, [32, 16]).count("\n") == len(rows) + 1
+        assert scheme_table(s, [32, 16]).count("\n") == len(rows) + 1
     assert role_of("Breakdown 2") == "Breakdown" and role_of("Drops") is None
 
 
@@ -181,16 +183,16 @@ def test_section_points() -> None:
     assert section_points(EDM, "mid", ["chorus"]) == [(65, "Chorus"), (193, "Chorus 2")]
     assert section_points(EDM, "high", ["chorus"]) == []
     got = plan_cues(MS, EDM, 300, mood="high", sections=["drop"], bars_left=[])
-    assert [c.comment for c in got] == ["Intro", "Intro end", "Drop", "Drop 2", "Outro"]
+    assert [c.comment for c in got] == ["Intro", "Build", "Drop", "Drop 2", "Outro"]
 
 
 def _pts(*names: str) -> list[NewCue]:
     return [NewCue(i * 1000, i * 4 + 1, n) for i, n in enumerate(names)]
 
 
-def _bank(points: list[NewCue]) -> dict[str, str]:
+def _bank(points: list[NewCue], pattern: str = "trackchat_bank") -> dict[str, str]:
     letters = dict(zip((1, 2, 3, 5, 6, 7, 8, 9), "ABCDEFGH", strict=True))
-    return {letters[k]: p.comment for k, p in layout_pads(points)}
+    return {letters[k]: p.comment for k, p in layout(PATTERNS[pattern], points)}
 
 
 def test_layout_fixed_pads() -> None:
@@ -247,16 +249,17 @@ def test_layout_fills_empty_pads() -> None:
 
 def test_assign_pads_cover_and_conflicts() -> None:
     pts = [NewCue(MS[b - 1], b, n) for b, n in [(1, "Intro"), (65, "Drop"), (272, "Outro")]]
-    layout = layout_pads(pts)
-    assert [k for k, _ in layout] == [1, 2, 9]
+    layout_ = layout(PATTERNS["trackchat_bank"], pts)
+    assert [k for k, _ in layout_] == [1, 2, 9]
     # Hot cue A sits on the intro: it covers it; B is free; H is taken by another cue.
-    got = assign_pads(MS, layout, [("a", 1, MS[0]), ("h", 9, MS[150])])
+    got = assign_pads(MS, layout_, [("a", 1, MS[0]), ("h", 9, MS[150])])
     assert [(k, c.comment) for k, c in got.add] == [(2, "Drop")]
     assert [(k, c.comment, old) for k, c, old in got.conflicts] == [(9, "Outro", "h")]
 
 
-def test_a_section_on_a_mix_point_shares_its_name() -> None:
-    """D-40: the intro ends where the drop starts; the last breakdown is 32 bars out."""
+def test_cues_are_named_for_the_phrase_that_starts_there() -> None:
+    """D-41: the intro ends where the drop starts, and the last breakdown is 32 bars
+    out: those cues are named Drop and Breakdown; the bar points go in `also`."""
     marks = [
         PhraseMark(1, "Intro"),
         PhraseMark(33, "Chorus"),
@@ -266,13 +269,71 @@ def test_a_section_on_a_mix_point_shares_its_name() -> None:
     ]
     end = 97 + 32 * 4  # 32 bars left falls on the Down at 97
     scheme = SCHEMES["mix_zones"]
-    kw = {"mood": "high", "sections": ["drop", "breakdown"], "scheme": scheme, "bars_left": [32]}
-    memory = {c.comment: c.colour for c in plan_cues(MS, marks, end, **kw)}
-    hot = {c.comment: c.colour for c in plan_cues(MS, marks, end, hot=True, **kw)}
-    assert "Drop / Intro end" in memory and "Breakdown / 32 bars left" in memory
-    assert "Intro end" not in memory and "Drop" not in memory  # one cue, one name
-    assert memory["Drop / Intro end"] == "aqua" and hot["Drop / Intro end"] == "pink"
-    assert memory["Breakdown / 32 bars left"] == "red"  # the only countdown point
-    assert hot["Breakdown / 32 bars left"] == "blue"
-    assert set(hot) == {"Intro", "Drop / Intro end", "Breakdown / 32 bars left", "Drop 2", "Outro"}
-    assert role_of("Drop 2 / 16 bars left") == "Drop"
+    got = plan_cues(
+        MS,
+        marks,
+        end,
+        mood="high",
+        sections=["drop", "breakdown"],
+        scheme=scheme,
+        bars_left=[32, 4],
+    )
+    by_name = {c.comment: c for c in got}
+    assert list(by_name) == ["Intro", "Drop", "Breakdown", "Drop 2", "Outro", "4 bars left"]
+    assert by_name["Drop"].also == ("Intro end",) and by_name["Drop"].colour == "pink"
+    assert by_name["Breakdown"].also == ("32 bars left",)
+    assert by_name["4 bars left"].also == () and by_name["4 bars left"].colour == "red"
+    # Not asked for, a section still names a bar point that lands on it.
+    only_mix = plan_cues(MS, marks, end, mood="high", bars_left=[32])
+    assert [c.comment for c in only_mix] == ["Intro", "Drop", "Breakdown", "Outro"]
+    assert role_of("Drop 2 / 16 bars left") == "Drop"  # names from the old rule still read
+
+
+def test_every_phrase_change_and_vocal_sections() -> None:
+    marks = [
+        PhraseMark(1, "Intro"),
+        PhraseMark(33, "Verse 1"),
+        PhraseMark(49, "Verse 1"),
+        PhraseMark(65, "Chorus"),
+        PhraseMark(97, "Verse 2"),
+        PhraseMark(129, "Bridge"),
+        PhraseMark(161, "Chorus"),
+        PhraseMark(225, "Outro"),
+    ]
+    got = plan_cues(MS, marks, 300, mood="mid", sections=SECTIONS, bars_left=[])
+    assert [c.comment for c in got] == [
+        "Intro",
+        "Verse",
+        "Chorus",
+        "Verse 2",
+        "Bridge",
+        "Chorus 2",
+        "Outro",
+    ]  # one per run; Verse 1 and Verse 2 are different phrases
+
+
+def test_patterns_from_guides() -> None:
+    pts = _pts("Intro", "Build", "Drop", "Breakdown", "Build 2", "Drop 2", "Outro")
+    ie = NewCue(pts[1].ms, pts[1].beat, "Build", None, ("Intro end",))
+    pts[1] = ie
+    assert _bank(pts, "four_jobs") == {"A": "Build", "B": "Breakdown", "C": "Drop 2", "H": "Outro"}
+    assert _bank(pts, "six_sections") == {
+        "A": "Intro",
+        "B": "Build",
+        "C": "Drop",
+        "D": "Breakdown",
+        "E": "Drop 2",
+        "F": "Outro",
+    }
+    # The hook is the first build here, already on B: C stays empty, D keeps its job.
+    assert _bank(pts, "mix_template") == {
+        "A": "Intro",
+        "B": "Build",
+        "D": "Drop",
+        "E": "Breakdown",
+        "F": "Outro",
+    }
+    order = _bank(pts, "time_order")
+    assert list(order.values()) == [p.comment for p in pts]
+    for pattern in PATTERNS.values():
+        assert table(pattern).startswith("| Pad | Holds |")

@@ -21,7 +21,19 @@ COLOURS = ("pink", "red", "orange", "yellow", "green", "aqua", "blue", "purple")
 #: The scheme used when the user hasn't picked one (D-36's colours).
 DEFAULT_SCHEME = "mix_zones"
 #: Point names in the order a scheme's table lists them.
-ROLES = ("Intro", "Intro end", "Build", "Drop", "Breakdown", "Chorus", "Outro")
+ROLES = (
+    "Intro",
+    "Intro end",
+    "Verse",
+    "Build",
+    "Drop",
+    "Breakdown",
+    "Chorus",
+    "Bridge",
+    "Outro",
+)
+#: Section roles; repeats are numbered ("Drop 2").
+SECTION_ROLES = ("Verse", "Build", "Drop", "Breakdown", "Chorus", "Bridge")
 
 
 @dataclass(frozen=True)
@@ -58,10 +70,12 @@ SCHEMES: dict[str, Scheme] = {
             {
                 "Intro": "green",
                 "Intro end": "aqua",
+                "Verse": "yellow",
                 "Build": "yellow",
                 "Drop": "pink",
                 "Breakdown": "blue",
                 "Chorus": "pink",
+                "Bridge": "blue",
                 "Outro": "purple",
             },
             ("red", "orange", "yellow"),
@@ -75,10 +89,12 @@ SCHEMES: dict[str, Scheme] = {
             {
                 "Intro": "green",
                 "Intro end": "blue",
+                "Verse": "yellow",
                 "Build": "orange",
                 "Drop": "red",
                 "Breakdown": "purple",
                 "Chorus": "yellow",
+                "Bridge": "purple",
                 "Outro": "blue",
             },
             ("orange", "orange", "orange"),
@@ -91,10 +107,12 @@ SCHEMES: dict[str, Scheme] = {
             {
                 "Intro": "blue",
                 "Intro end": "aqua",
+                "Verse": "yellow",
                 "Build": "orange",
                 "Drop": "red",
                 "Breakdown": "purple",
                 "Chorus": "yellow",
+                "Bridge": "purple",
                 "Outro": "green",
             },
             ("pink", "pink", "pink"),
@@ -108,10 +126,12 @@ SCHEMES: dict[str, Scheme] = {
             {
                 "Intro": "yellow",
                 "Intro end": "yellow",
+                "Verse": "pink",
                 "Build": "orange",
                 "Drop": "red",
                 "Breakdown": "green",
                 "Chorus": "pink",
+                "Bridge": "green",
                 "Outro": "aqua",
             },
             ("blue", "purple", "purple"),
@@ -148,7 +168,7 @@ def role_of(comment: str) -> str | None:
     if comment in ROLES:
         return comment
     head, _, tail = comment.rpartition(" ")
-    if head in ("Build", "Drop", "Breakdown", "Chorus") and tail.isdigit():
+    if head in SECTION_ROLES and tail.isdigit():
         return head
     return None
 
