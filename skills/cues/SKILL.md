@@ -1,54 +1,54 @@
 ---
 name: cues
-description: Add colour-coded memory cues, hot cues or both from Rekordbox's phrase analysis, at the intro, the outro countdown and every drop, breakdown and chorus; let the user pick a colour scheme from well-known DJ conventions; replace hot cues on pads the user chooses; remove cues. Also shows a track's phrases (Intro, Up, Down, Chorus, Outro). Use when the user says "add cue points from the phrases", "give my tracks intro and outro hot cues", "hot cues on the drops", "colour my cues", "which colour scheme should I use?", "remove the cues you added" or "what are the phrases in this track?".
+description: Add colour-coded memory cues, hot cues or both from Rekordbox's phrase analysis, at every phrase change and the outro countdown, named for the phrase; let the user pick a hot cue pattern from published guides and a colour scheme, saved for every chat; replace hot cues on pads the user chooses; remove cues. Also shows a track's phrases (Intro, Up, Down, Chorus, Outro). Use when the user says "add cue points from the phrases", "give my tracks intro and outro hot cues", "hot cues on the drops", "colour my cues", "which colour scheme should I use?", "how should my hot cue pads be laid out?", "save my cue settings", "remove the cues you added" or "what are the phrases in this track?".
 argument-hint: <tracks, a playlist, or "all tracks with only one cue">
 ---
 
-# Cues from phrases (FR-103 to FR-108)
+# Cues from phrases (FR-103 to FR-114)
 
 Rekordbox's phrase analysis marks each track's Intro, Up, Down, Chorus,
 Verse, Bridge and Outro. TrackChat reads it and adds cues as **memory
-cues**, **hot cues** or **both**, at:
+cues**, **hot cues** or **both**.
 
-- the mix points: the start of the intro, the end of the intro, the start
-  of the outro, and 32 and 16 bars before the end;
-- the sections (`sections`, default all four): the start of each run of
-  **Drop** (Chorus phrases of an EDM, high-mood track), **Breakdown** (Down
-  phrases), **Chorus** (Chorus phrases of a vocal, mid or low-mood track)
-  and **Build** (Up phrases); several phrases in a row get one cue. Repeats
-  are numbered: "Drop 2". Every cue is on the first beat of a bar.
-- one spot, one name: when a section starts exactly on the Intro end or a
-  countdown point (the track goes straight from the intro into the drop,
-  or the last breakdown is 32 bars out), both cues there are named for
-  both, "Drop / Intro end" or "Breakdown / 32 bars left". The hot cue
-  takes the section's colour, the memory cue the mix point's. Explain
-  this if the user asks why a drop sits on the intro end: Rekordbox's
-  phrase analysis puts the section there.
+**Names (D-41):** every cue is named for the phrase that starts on its
+beat: Intro, **Build** (Up), **Drop** (Chorus of an EDM, high-mood track),
+**Breakdown** (Down), **Chorus** (Chorus of a vocal track), **Verse**,
+**Bridge**, Outro; repeats are numbered ("Drop 2"), and several phrases in
+a row get one cue. A bar-count point ("16 bars left") keeps its own name
+only where no phrase starts; on a phrase start it takes the phrase's name,
+shown in the plan as `[also 16 bars left]`. The intro end is always a
+phrase start, so it is named for that phrase. Every cue sits on the first
+beat of a bar.
 
-**Memory cues get every point. Hot cues only go where a DJ jumps to**
-(D-39), never the Intro end or the countdown, on a fixed bank so the same
-pad always means the same thing:
+**Memory cues** (`memory_cues`): `every_phrase` (default) puts one at
+every phrase change, plus the bar points; `sections` only the intro, the
+outro, the bar points and the sections listed. Older CDJs reportedly show
+only 10 memory cues per track from a USB stick; mention `sections` if the
+user plays those.
 
-| Pad | Holds |
-| --- | --- |
-| A | Intro |
-| B | First drop or chorus |
-| C | First breakdown (when there are two or more) |
-| D | Second drop or chorus |
-| E | The drop or chorus before the last (four or more) |
-| F | Last drop or chorus (three or more) |
-| G | Last breakdown |
-| H | Outro |
+**Lead-ins (FR-115):** memory cues also go 32 and 16 bars before each
+hot cue point of the pattern (`lead_in_bars`; `[]` for none), named "32
+bars before Drop 2", where no hot or memory cue already marks the spot.
+On a phrase start they're named for the phrase. They're added whenever
+memory cues are, even when the hot cues themselves aren't.
 
-Pads C to F left empty take the other drops or choruses, then breakdowns,
-then builds, in time order. Show this table once when hot cues come up. A
-pad holding another cue is never changed unless the user says so for that
-track. Hot cues TrackChat added before this layout (for example on "16
-bars left") are moved only with `redo_hot_cues: true`: it removes hot cues
-with TrackChat's point names that aren't in the layout, keeps the user's
-own named cues, and lists each removal as a `-` line.
+**Hot cues** follow a **pattern** (`list_hot_cue_patterns`), each from a
+published hot cue guide, so the same pad does the same job on every
+track: `trackchat_bank` (default, all eight pads), `four_jobs`,
+`six_sections`, `mix_template`, `time_order`. A pad whose point a track
+doesn't have stays empty. A pad holding another cue is never changed
+unless the user says so for that track. Hot cues TrackChat added under
+an earlier layout are moved only with `redo_hot_cues: true`: it removes
+hot cues with TrackChat's names that aren't in the pattern, keeps the
+user's own named cues, and lists each removal as a `-` line.
 
-Tools: `get_library_status`, `list_cue_colour_schemes`, `get_phrases`,
+**Saved settings (FR-113):** the pattern, colour scheme, memory cue
+coverage, bar points, sections and intro end are kept in TrackChat's
+config.toml (`get_cue_settings`), so every chat uses them. Arguments to
+a single plan override them for that plan only.
+
+Tools: `get_library_status`, `get_cue_settings`, `list_hot_cue_patterns`,
+`list_cue_colour_schemes`, `save_cue_settings`, `get_phrases`,
 `plan_phrase_cues`, `plan_remove_cues`, `apply_plan`, `search_tracks`,
 `list_playlists`, `enable_writes`.
 
@@ -74,31 +74,30 @@ call `apply_plan` again unless the user asks.
 1. `get_library_status` once. If `mode` is `no_library`, pass on the
    `hints` and stop. If writes are off, say applying needs them on and
    offer `enable_writes` (a dialog opens on their computer).
-2. **Colour scheme (FR-107).** Unless the user already picked one in this
-   chat, call `list_cue_colour_schemes` and show every scheme: its title,
-   one line of description and source, and its `table` as it is. Say
-   which is `current` (used if they don't choose), that there is no
-   single industry standard, and that one scheme across the library keeps
-   a colour meaning one thing. Ask them to pick; pass its `name` as
-   `colour_scheme` from then on. To make it the default for later chats,
-   they can add `cue_colour_scheme = "<name>"` to TrackChat's config.toml
-   (the path is in `get_library_status`). If they switch schemes and want
-   their earlier TrackChat cues to match, plan with `recolour: true` and
-   `max_existing_cues: null`. If the user has hot cues from an earlier
-   TrackChat run (countdown or Intro end hot cues), offer `redo_hot_cues:
-   true` with `max_existing_cues: null`.
+2. **Settings (FR-112, FR-113, FR-107).** Call `get_cue_settings`. If
+   the user hasn't chosen before (the pattern and scheme are the
+   defaults and they haven't said they're happy with them), or asks to
+   change: call `list_hot_cue_patterns` and `list_cue_colour_schemes`
+   and show each pattern and scheme with its title, one line of
+   description, its source and its `table` as it is. Say there is no
+   single standard and that one pattern and one scheme across the library
+   keep a pad and a colour meaning one thing. Ask them to pick, and ask
+   about memory cues (`every_phrase` or `sections`), the bar points before
+   the end and the lead-ins before hot cues (`lead_in_bars`).
+   Then `save_cue_settings` with **only** what they chose, and say it
+   applies to every chat from now on. Never save a choice they didn't
+   make. If they switch colour scheme and want their earlier TrackChat
+   cues to match, plan with `recolour: true` and `max_existing_cues:
+   null`; if they switch pattern, offer `redo_hot_cues: true`.
 3. Agree the cue type (`cue_type`: `memory`, `hot` or `both`) and the
    tracks: by default every track with at most one cue
    (`max_existing_cues: 1`, no `track_ids` or `query`). Tracks that
    already got TrackChat's memory cues have more than one cue: for hot
    cues on those, pass `max_existing_cues: null` with a `query` (a
-   playlist). Ask whether they want other bar counts (`bars_left`, for
-   example `[64, 32, 16]`), which sections (`sections`, for example
-   `["drop", "breakdown", "chorus", "build"]`, or `[]` for mix points
-   only), no "Intro end" (`intro_end: false`) or no colours (`colours:
-   false`).
-4. Optionally show one track first with `get_phrases` (same `cue_type`,
-   `sections` and `colour_scheme`):
+   playlist). Settings come from step 2; pass `colours: false` for no
+   colours.
+4. Optionally show one track first with `get_phrases` (same
+   `cue_type`):
    its phrases, its cues, `would_add` and `pads_taken`.
 5. `plan_phrase_cues`. Show the summary, a few tracks' `after` lists (+
    adds, colour lines recolour existing cues with these names), and the
@@ -119,10 +118,10 @@ call `apply_plan` again unless the user asks.
 
 Only when the user asks. `plan_remove_cues` needs `track_ids` or a
 `query`; filter with `cue_type` (`hot`, `memory`, `any`), `pads` (A to H)
-and `comments` (exact names, for example `["Intro", "Intro end",
-"Outro", "32 bars left", "16 bars left", "Drop", "Drop 2", "Breakdown"]`
-for the phrase cues). A name matches shared names too: "Intro end" also
-removes "Drop / Intro end". Show
+and `comments` (exact names, for example `["Intro", "Build", "Drop",
+"Drop 2", "Breakdown", "Verse", "Chorus", "Bridge", "Outro", "32 bars
+left", "16 bars left", "32 bars before Drop"]` for the phrase cues). A name also matches the
+older shared names: "Intro end" removes "Drop / Intro end". Show
 every cue listed, ask, then `apply_plan`.
 
 ## Notes

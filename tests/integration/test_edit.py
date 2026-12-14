@@ -179,10 +179,12 @@ def test_plan_and_apply_over_mcp(rt: Runtime, ids: list[str]) -> None:
     writers = {n for n, t in tools.items() if not t.annotations.read_only_hint}
     # apply_plan is the only tool that writes the library; two change only
     # writes_enabled in config.toml (D-28), and two add files outside it (D-31).
+    # save_cue_settings changes only config.toml's [cues] table (D-41).
     assert writers == {
         "apply_plan",
         "enable_writes",
         "disable_writes",
+        "save_cue_settings",
         "extract_zip",
         "add_to_apple_music",
     }

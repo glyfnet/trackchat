@@ -25,9 +25,11 @@ before changing behaviour, and cite the FR/NFR/D IDs a change implements.
 - **`apply_plan` is the only tool that writes the library.** The only
   other non-read-only tools are `enable_writes` and `disable_writes`,
   which change just `writes_enabled` in config.toml; `enable_writes` acts
-  only on the user's click in a native dialog (D-28); and `extract_zip`
+  only on the user's click in a native dialog (D-28); `extract_zip`
   and `add_to_apple_music`, which add files outside the library and need
-  writes on (D-31). Every other tool is annotated read-only.
+  writes on (D-31); and `save_cue_settings`, which changes only the
+  `[cues]` table in config.toml (D-41). Every other tool is annotated
+  read-only.
 - **mcp 2.x types use snake_case attributes** (`is_error`,
   `structured_content`, `read_only_hint`).
 - Library facts come from [docs/library-survey.md](docs/library-survey.md).

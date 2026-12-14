@@ -21,7 +21,19 @@ COLOURS = ("pink", "red", "orange", "yellow", "green", "aqua", "blue", "purple")
 #: The scheme used when the user hasn't picked one (D-36's colours).
 DEFAULT_SCHEME = "mix_zones"
 #: Point names in the order a scheme's table lists them.
-ROLES = ("Intro", "Intro end", "Build", "Drop", "Breakdown", "Chorus", "Outro")
+ROLES = (
+    "Intro",
+    "Intro end",
+    "Verse",
+    "Build",
+    "Drop",
+    "Breakdown",
+    "Chorus",
+    "Bridge",
+    "Outro",
+)
+#: Section roles; repeats are numbered ("Drop 2").
+SECTION_ROLES = ("Verse", "Build", "Drop", "Breakdown", "Chorus", "Bridge")
 
 
 @dataclass(frozen=True)
@@ -58,10 +70,12 @@ SCHEMES: dict[str, Scheme] = {
             {
                 "Intro": "green",
                 "Intro end": "aqua",
+                "Verse": "yellow",
                 "Build": "yellow",
                 "Drop": "pink",
                 "Breakdown": "blue",
                 "Chorus": "pink",
+                "Bridge": "blue",
                 "Outro": "purple",
             },
             ("red", "orange", "yellow"),
@@ -75,10 +89,12 @@ SCHEMES: dict[str, Scheme] = {
             {
                 "Intro": "green",
                 "Intro end": "blue",
+                "Verse": "yellow",
                 "Build": "orange",
                 "Drop": "red",
                 "Breakdown": "purple",
                 "Chorus": "yellow",
+                "Bridge": "purple",
                 "Outro": "blue",
             },
             ("orange", "orange", "orange"),
@@ -91,10 +107,12 @@ SCHEMES: dict[str, Scheme] = {
             {
                 "Intro": "blue",
                 "Intro end": "aqua",
+                "Verse": "yellow",
                 "Build": "orange",
                 "Drop": "red",
                 "Breakdown": "purple",
                 "Chorus": "yellow",
+                "Bridge": "purple",
                 "Outro": "green",
             },
             ("pink", "pink", "pink"),
@@ -108,10 +126,12 @@ SCHEMES: dict[str, Scheme] = {
             {
                 "Intro": "yellow",
                 "Intro end": "yellow",
+                "Verse": "pink",
                 "Build": "orange",
                 "Drop": "red",
                 "Breakdown": "green",
                 "Chorus": "pink",
+                "Bridge": "green",
                 "Outro": "aqua",
             },
             ("blue", "purple", "purple"),
@@ -134,6 +154,20 @@ def bars_left_name(bars: int) -> str:
     return f"{bars} bars left"
 
 
+#: Lead-in memory cues before each hot cue, in bars (FR-115, D-42).
+DEFAULT_LEAD_IN = (32, 16)
+
+
+def bars_before_name(bars: int, target: str) -> str:
+    """A lead-in cue's name: "32 bars before Drop 2"."""
+    return f"{bars} bars before {target}"
+
+
+def parse_bars_before(comment: str) -> tuple[int, str] | None:
+    head, sep, target = comment.partition(" bars before ")
+    return (int(head), target) if sep and head.isdigit() and target else None
+
+
 def parse_bars_left(comment: str) -> int | None:
     """N for "N bars left", alone or as the mix point of a shared name."""
     first, second = split_name(comment)
@@ -148,7 +182,7 @@ def role_of(comment: str) -> str | None:
     if comment in ROLES:
         return comment
     head, _, tail = comment.rpartition(" ")
-    if head in ("Build", "Drop", "Breakdown", "Chorus") and tail.isdigit():
+    if head in SECTION_ROLES and tail.isdigit():
         return head
     return None
 
@@ -158,7 +192,12 @@ def get_scheme(name: str | None) -> Scheme | None:
 
 
 def colour_for(
-    comment: str, bars_left: Sequence[int], scheme: Scheme, *, hot: bool = False
+    comment: str,
+    bars_left: Sequence[int],
+    scheme: Scheme,
+    *,
+    hot: bool = False,
+    lead_in: Sequence[int] = DEFAULT_LEAD_IN,
 ) -> str | None:
     """The scheme's colour for a point name, or None for a name it doesn't know.
     A shared name takes its section's colour on a hot cue and its mix point's
@@ -166,6 +205,9 @@ def colour_for(
     first, second = split_name(comment)
     if second is not None:
         return colour_for(first if hot else second, bars_left, scheme)
+    before = parse_bars_before(comment)
+    if before is not None:  # a lead-in counts down to its hot cue like the end
+        return scheme.countdown_colour(before[0], lead_in)
     role = role_of(comment)
     if role is not None:
         return scheme.colours[role]

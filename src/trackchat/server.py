@@ -18,6 +18,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
 from trackchat import __version__, progress
+from trackchat.config import MemoryCues
 from trackchat.core.upgrades import ArtistSort, Target
 from trackchat.core.values import ValueField, ValueSort
 from trackchat.errors import ErrorCode, PluginError
@@ -26,7 +27,12 @@ from trackchat.models.gig import GigReadiness
 from trackchat.models.health import LibraryCheck, LibraryStats
 from trackchat.models.history import HistoryList, HistoryTracks
 from trackchat.models.imports import MusicAddResult, MusicComparison, ZipContents, ZipExtracted
-from trackchat.models.phrases import ColourSchemes, TrackPhrases
+from trackchat.models.phrases import (
+    ColourSchemes,
+    CueSettingsResult,
+    HotCuePatterns,
+    TrackPhrases,
+)
 from trackchat.models.plan import ApplyResult, BackupList, ChangeList, Plan
 from trackchat.models.playlist import MyTagTree, PlaylistAction, PlaylistList
 from trackchat.models.quality import QualityCheck
@@ -581,15 +587,18 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     async def get_phrases(
         track_id: str,
         bars_left: list[int] | None = None,
-        intro_end: bool = True,
+        intro_end: bool | None = None,
         cue_type: CueType = "memory",
         sections: list[Section] | None = None,
         colour_scheme: str | None = None,
+        hot_cue_pattern: str | None = None,
+        memory_cues: MemoryCues | None = None,
+        lead_in_bars: list[int] | None = None,
     ) -> TrackPhrases:
         """A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse,
         Bridge, Outro, with start time and length in bars), its cues, the cues
-        plan_phrase_cues would add for cue_type, sections and colour_scheme, and
-        pads_taken: hot cues it would put on pads that already hold another cue."""
+        plan_phrase_cues would add (same arguments; unset ones come from the saved cue
+        settings), and pads_taken: hot cues it would put on pads that hold another cue."""
         return await rt.run(
             phrase_cues.get_phrases,
             rt,
@@ -599,6 +608,9 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             cue_type,
             sections,
             colour_scheme,
+            hot_cue_pattern,
+            memory_cues,
+            lead_in_bars,
         )
 
     @server.tool(annotations=READ_ONLY)
@@ -611,12 +623,55 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
+    async def list_hot_cue_patterns() -> HotCuePatterns:
+        """The hot cue patterns, each from a published hot cue guide: which pad holds
+        which point (intro, drops, breakdowns, outro...), as a Markdown table to show as it
+        is, with its source; and current, the pattern used when hot_cue_pattern isn't
+        given. Let the user pick, then offer save_cue_settings."""
+        return await rt.run(phrase_cues.list_hot_cue_patterns, rt)
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
+    async def get_cue_settings() -> CueSettingsResult:
+        """The cue settings every chat uses (config.toml [cues]): hot cue pattern, colour
+        scheme, memory_cues (every_phrase or sections), bars_left, sections, intro_end,
+        lead_in_bars (memory cues that many bars before each hot cue point)."""
+        return await rt.run(phrase_cues.get_cue_settings, rt)
+
+    @server.tool(annotations=CONFIG)
+    @tool_boundary
+    async def save_cue_settings(
+        hot_cue_pattern: str | None = None,
+        colour_scheme: str | None = None,
+        memory_cues: MemoryCues | None = None,
+        bars_left: list[int] | None = None,
+        sections: list[Section] | None = None,
+        intro_end: bool | None = None,
+        lead_in_bars: list[int] | None = None,
+    ) -> CueSettingsResult:
+        """Save the user's cue choices in config.toml [cues] so every chat uses them. Only
+        the settings given change. It never changes the library, writes or any other
+        setting. Call only with choices the user made or agreed to."""
+        return await rt.run(
+            phrase_cues.save_cue_settings,
+            rt,
+            hot_cue_pattern,
+            colour_scheme,
+            memory_cues,
+            bars_left,
+            sections,
+            intro_end,
+            lead_in_bars,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    @tool_boundary
     async def plan_phrase_cues(
         track_ids: list[str] | None = None,
         query: TrackQuery | None = None,
         max_existing_cues: int | None = 1,
         bars_left: list[int] | None = None,
-        intro_end: bool = True,
+        intro_end: bool | None = None,
         cue_type: CueType = "memory",
         colours: bool = True,
         replace_hot_cues_on: list[str] | None = None,
@@ -624,25 +679,27 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         colour_scheme: str | None = None,
         recolour: bool = False,
         redo_hot_cues: bool = False,
+        hot_cue_pattern: str | None = None,
+        memory_cues: MemoryCues | None = None,
+        lead_in_bars: list[int] | None = None,
     ) -> Plan:
-        """Preview adding cues from Rekordbox's phrase analysis at Intro, Intro end (unless
-        intro_end=false), Outro, bars_left bars before the end (default 32 and 16) and the
-        start of each run of a section in sections (default build, drop, breakdown,
-        chorus; [] for none): Drop is a Chorus phrase of a high-mood (EDM) track, Chorus one of a
-        mid or low-mood track, Breakdown a Down phrase, Build an Up phrase. As memory cues
-        (every point), hot cues (only places to jump to, fixed pads: A Intro, B first drop
-        or chorus, C first breakdown, D second drop or chorus, E-F last drops or choruses, G
-        last breakdown, H Outro; empty C-F take other sections; never the Intro end or
-        countdown) or both. redo_hot_cues=true removes TrackChat-named hot cues not in
-        this layout (for example old countdown hot cues) and lays them out again.
-        Coloured by colour_scheme (a name from list_cue_colour_schemes; default
-        config cue_colour_scheme), or colours=false for none; uncoloured cues with these
-        names get coloured too, and with recolour=true coloured ones are changed to the
-        scheme. Only tracks with at
-        most max_existing_cues cues (default 1; null: any); no tracks or query means the
-        whole collection. A hot cue pad that holds another cue is skipped and listed in the
-        warnings: ask the user track by track, then plan again with those track IDs in
-        replace_hot_cues_on to replace them. Show the plan, then apply_plan."""
+        """Preview adding cues from Rekordbox's phrase analysis. Unset arguments come
+        from the saved cue settings (get_cue_settings). Memory cues: memory_cues
+        every_phrase (a cue at every phrase change) or sections (the Intro, Intro end and
+        Outro plus the sections listed), plus bars_left bars before the end, plus
+        lead_in_bars bars before each hot cue point of the pattern (default 32 and 16;
+        [] for none) where no hot or memory cue is already. Each cue is
+        named for the phrase that starts there (Drop for a Chorus of a high-mood track,
+        Chorus otherwise, Breakdown for Down, Build for Up, Verse, Bridge); a bar point on
+        a phrase start takes the phrase's name. Hot cues: on the pads of hot_cue_pattern
+        (list_hot_cue_patterns). Coloured by colour_scheme (list_cue_colour_schemes), or
+        colours=false for none; uncoloured TrackChat cues get coloured too, and with
+        recolour=true coloured ones are changed to the scheme. redo_hot_cues=true removes
+        TrackChat-named hot cues not in the pattern and lays them out again. Only tracks
+        with at most max_existing_cues cues (default 1; null: any); no tracks or query
+        means the whole collection. A hot cue pad that holds another cue is skipped and
+        listed in the warnings: ask the user track by track, then plan again with those
+        track IDs in replace_hot_cues_on. Show the plan, then apply_plan."""
         return await rt.run(
             phrase_cues.plan_phrase_cues,
             rt,
@@ -658,6 +715,9 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             colour_scheme,
             recolour,
             redo_hot_cues,
+            hot_cue_pattern,
+            memory_cues,
+            lead_in_bars,
         )
 
     @server.tool(annotations=READ_ONLY)

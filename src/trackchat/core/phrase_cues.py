@@ -21,13 +21,16 @@ a point too, numbered from the second on ("Drop", "Drop 2"):
 - **Drop**: a Chorus phrase of a high-mood track (Rekordbox's EDM mood,
   where the chorus is the drop); **Chorus**: a Chorus phrase of a mid or
   low-mood track (songs with verses).
+- **Verse**: a Verse phrase; **Bridge**: a Bridge phrase (mid and low mood;
+  "Verse 1" and "Verse 2" are different phrases, so each starts a run).
+
+With every section, a memory cue marks every phrase change (D-41).
 
 Phrases start on a downbeat, so every cue sits on the first beat of a bar.
 
-Memory cues get every point. Hot cues get only the places to jump to (Intro,
-drops, choruses, breakdowns, builds, Outro) in a fixed bank layout
-(`layout_pads`, then `assign_pads`, D-39). Every point gets a colour from
-the chosen scheme (`cue_schemes`).
+Memory cues get every point. Hot cues get the points a hot cue pattern picks
+(`hot_cue_patterns`, then `assign_pads`, D-41). Every point gets a colour
+from the chosen scheme (`cue_schemes`).
 """
 
 from __future__ import annotations
@@ -36,12 +39,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from trackchat.core.cue_schemes import (
-    SEP,
     Scheme,
+    bars_before_name,
     bars_left_name,
     colour_for,
     parse_bars_left,
-    role_of,
 )
 
 #: Two cues closer than this many beats are one cue.
@@ -83,13 +85,17 @@ PADS = (1, 2, 3, 5, 6, 7, 8, 9)
 PAD_LETTERS = dict(zip(PADS, "ABCDEFGH", strict=True))
 
 
-SECTIONS = ("build", "drop", "breakdown", "chorus")
+SECTIONS = ("verse", "build", "drop", "breakdown", "chorus", "bridge")
 #: Sections added when the caller doesn't say: all of them (D-39).
 DEFAULT_SECTIONS = ("build", "drop", "breakdown", "chorus")
 
 
 def _section(name: str, mood: str | None) -> tuple[str, str] | None:
-    """(section, point name) for a phrase name, or None."""
+    """(section, point name) for a phrase name, or None (Intro, Outro)."""
+    if name.startswith("Verse"):
+        return "verse", "Verse"
+    if name == "Bridge":
+        return "bridge", "Bridge"
     if name == "Up":
         return "build", "Build"
     if name == "Down":
@@ -122,6 +128,9 @@ class NewCue:
     beat: int
     comment: str
     colour: str | None = None
+    #: Bar points on the same beat, named for the phrase instead (D-41):
+    #: ("Intro end",) or ("32 bars left",).
+    also: tuple[str, ...] = ()
 
 
 def _run_end(phrases: Sequence[PhraseMark], name: str) -> int | None:
@@ -161,68 +170,13 @@ class HotCuePlan:
     conflicts: list[tuple[int, NewCue, str]]
 
 
-#: Pad letter -> hot cue Kind.
-PAD_KINDS = {letter: kind for kind, letter in PAD_LETTERS.items()}
-#: Points that may go on a hot cue: places to jump to. The Intro end and the
-#: countdown are memory cues only (D-39).
-HOT_ROLES = frozenset({"Intro", "Drop", "Chorus", "Breakdown", "Build", "Outro"})
-
-
-def layout_pads(points: Sequence[NewCue]) -> list[tuple[int, NewCue]]:
-    """(Kind, point) in a fixed bank layout (the maintainer's, D-39):
-
-    - A Intro, B the first drop or chorus, G the last breakdown, H the Outro:
-      always on the same pads.
-    - C the first breakdown, when there is more than one.
-    - D the second drop or chorus; F the last one (3 or more); E the one
-      before the last (4 or more).
-    - Pads C to F still empty take the points left over: drops and choruses
-      first, then breakdowns, then builds, in time order across the pads.
-
-    Only HOT_ROLES points are used; other points are left out.
-    """
-
-    def of(*roles: str) -> list[NewCue]:
-        return sorted((pt for pt in points if role_of(pt.comment) in roles), key=lambda pt: pt.ms)
-
-    intro, drops, downs, builds, outro = (
-        of("Intro"),
-        of("Drop", "Chorus"),
-        of("Breakdown"),
-        of("Build"),
-        of("Outro"),
-    )
-    slots: dict[str, NewCue] = {}
-    if intro:
-        slots["A"] = intro[0]
-    if drops:
-        slots["B"] = drops[0]
-    if len(downs) >= 2:
-        slots["C"] = downs[0]
-    if len(drops) >= 2:
-        slots["D"] = drops[1]
-    if len(drops) >= 4:
-        slots["E"] = drops[-2]
-    if len(drops) >= 3:
-        slots["F"] = drops[-1]
-    if downs:
-        slots["G"] = downs[-1]
-    if outro:
-        slots["H"] = outro[-1]
-    used = set(slots.values())
-    rest = [pt for pt in [*drops, *downs, *builds] if pt not in used]
-    free = [letter for letter in "CDEF" if letter not in slots]
-    fill = sorted(rest[: len(free)], key=lambda pt: pt.ms)
-    slots.update(zip(free, fill, strict=False))
-    return sorted(((PAD_KINDS[k], pt) for k, pt in slots.items()), key=lambda kp: kp[0])
-
-
 def assign_pads(
     beat_ms: Sequence[int],
     pads: Sequence[tuple[int, NewCue]],
     hot_cues: Sequence[tuple[str, int, int]],
 ) -> HotCuePlan:
-    """Check each (Kind, point) of `layout_pads` against the track's hot cues.
+    """Check each (Kind, point) of a hot cue pattern's layout against the track's
+    hot cues (`hot_cue_patterns.layout`).
 
     `hot_cues` are the track's (ID, Kind, InMsec). A point with a hot cue on
     any pad within MIN_GAP_BEATS already has one: it is kept as it is. A
@@ -242,6 +196,52 @@ def assign_pads(
     return HotCuePlan(add, conflicts)
 
 
+def phrase_starts(phrases: Sequence[PhraseMark], mood: str | None) -> dict[int, str]:
+    """Beat -> the name of the phrase run starting there, numbered across the track."""
+    if not phrases:
+        return {}
+    starts = dict(section_points(phrases, mood, SECTIONS))
+    starts[phrases[0].beat] = "Intro"
+    o = _closing_start(phrases, "Outro")
+    if o is not None and o > 0:
+        starts[phrases[o].beat] = "Outro"
+    return starts
+
+
+def lead_ins(
+    beat_ms: Sequence[int],
+    targets: Sequence[NewCue],
+    lead_bars: Sequence[int],
+    taken_ms: Sequence[int],
+    starts: dict[int, str],
+    scheme: Scheme | None = None,
+) -> list[NewCue]:
+    """Memory cues N bars before each hot cue point (FR-115, D-42).
+
+    `targets` are the points a hot cue pattern puts on pads. A lead-in is
+    left out before the first beat, or within MIN_GAP_BEATS of a cue in
+    `taken_ms` (the track's memory and hot cues and the memory cues being
+    added) or of a lead-in kept before it. One on a phrase start is named for
+    the phrase (D-41) and keeps its bar name in `also`."""
+    taken = [nearest_beat(beat_ms, ms) for ms in taken_ms]
+    out: list[NewCue] = []
+    for target in sorted(targets, key=lambda t: t.ms):
+        for bars in sorted(set(lead_bars), reverse=True):
+            beat = target.beat - bars * BEATS_PER_BAR
+            if not 1 <= beat <= len(beat_ms):
+                continue
+            if any(abs(beat - b) < MIN_GAP_BEATS for b in taken):
+                continue
+            own = bars_before_name(bars, target.comment)
+            at = next((b for b in starts if abs(b - beat) < MIN_GAP_BEATS), None)
+            name, also, beat = (own, (), beat) if at is None else (starts[at], (own,), at)
+            colour = None if scheme is None else colour_for(name, (), scheme, lead_in=lead_bars)
+            taken.append(beat)
+            out.append(NewCue(beat_ms[beat - 1], beat, name, colour, also))
+    out.sort(key=lambda c: c.ms)
+    return out
+
+
 def plan_cues(
     beat_ms: Sequence[int],
     phrases: Sequence[PhraseMark],
@@ -253,57 +253,63 @@ def plan_cues(
     mood: str | None = None,
     sections: Sequence[str] = (),
     scheme: Scheme | None = None,
-    hot: bool = False,
 ) -> list[NewCue]:
     """The cues to add, in time order, coloured by `scheme` (None: uncoloured).
 
-    A section on the Intro end or a countdown point shares its name ("Drop /
-    Intro end"); a section on another point (Intro, Outro) is left out. With
-    `hot`, only HOT_ROLES points are returned (no plain Intro end or countdown)."""
+    A cue is named for the phrase that starts on its beat (D-41): the Intro
+    end is always a phrase start ("Build", "Drop", "Verse"), and an N bars
+    left point within 2 beats of one takes the phrase's name and beat. The
+    bar point is kept in `also`. Only a bar point with no phrase start keeps
+    its own name ("16 bars left")."""
     if not beat_ms or not phrases:
         return []
     last = len(beat_ms)
     end = min(end_beat, last) if end_beat > 0 else last
+    # Every phrase start's name, numbered across the track (whatever sections
+    # are wanted, so "Drop 2" is the second drop either way).
+    starts = phrase_starts(phrases, mood)
+    o = _closing_start(phrases, "Outro")
 
-    wanted: list[tuple[int, str]] = [(phrases[0].beat, "Intro")]
+    def phrase_at(beat: int) -> int | None:
+        return next((b for b in starts if abs(b - beat) < MIN_GAP_BEATS), None)
+
+    wanted: list[tuple[int, str, tuple[str, ...]]] = [(phrases[0].beat, "Intro", ())]
     if intro_end and phrases[0].name == "Intro":
         i = _run_end(phrases, "Intro")
         if i is not None:
-            wanted.append((phrases[i].beat, "Intro end"))
-    o = _closing_start(phrases, "Outro")
+            b = phrases[i].beat
+            wanted.append((b, starts.get(b, "Intro end"), ("Intro end",)))
     if o is not None and o > 0:
-        wanted.append((phrases[o].beat, "Outro"))
+        wanted.append((phrases[o].beat, "Outro", ()))
     for bars in sorted(set(bars_left), reverse=True):
-        wanted.append((end - bars * BEATS_PER_BAR, bars_left_name(bars)))
-    for beat, name in section_points(phrases, mood, sections):
-        # A section on the Intro end or a countdown point shares it: one spot,
-        # one name on both cue types, "Drop / Intro end" (D-40).
-        shared = next(
-            (
-                i
-                for i, (b, n) in enumerate(wanted)
-                if abs(b - beat) < MIN_GAP_BEATS
-                and (n == "Intro end" or parse_bars_left(n) is not None)
-            ),
-            None,
-        )
-        if shared is None:
-            wanted.append((beat, name))
+        b = end - bars * BEATS_PER_BAR
+        at = phrase_at(b)
+        if at is None:
+            wanted.append((b, bars_left_name(bars), ()))
         else:
-            wanted[shared] = (beat, f"{name}{SEP}{wanted[shared][1]}")
-    if hot:  # only places to jump to (D-39)
-        wanted = [(b, n) for b, n in wanted if role_of(n) in HOT_ROLES]
+            wanted.append((at, starts[at], (bars_left_name(bars),)))
+    wanted += [(b, n, ()) for b, n in section_points(phrases, mood, sections)]
+
+    merged: list[tuple[int, str, tuple[str, ...]]] = []
+    for beat, name, also in wanted:  # one cue per spot; the phrase name wins
+        i = next((k for k, m in enumerate(merged) if abs(m[0] - beat) < MIN_GAP_BEATS), None)
+        if i is None:
+            merged.append((beat, name, also))
+        else:
+            b0, n0, a0 = merged[i]
+            keep = n0 if parse_bars_left(n0) is None else name
+            merged[i] = (b0, keep, tuple(dict.fromkeys((*a0, *also))))
 
     taken = [nearest_beat(beat_ms, ms) for ms in memory_cue_ms]
     out: list[NewCue] = []
-    for beat, comment in wanted:
+    for beat, comment, also in merged:
         if not 1 <= beat <= last:
             continue
         if any(abs(beat - b) < MIN_GAP_BEATS for b in taken):
             continue
         taken.append(beat)
-        colour = None if scheme is None else colour_for(comment, bars_left, scheme, hot=hot)
-        out.append(NewCue(beat_ms[beat - 1], beat, comment, colour))
+        colour = None if scheme is None else colour_for(comment, bars_left, scheme)
+        out.append(NewCue(beat_ms[beat - 1], beat, comment, colour, also))
     out.sort(key=lambda c: c.ms)
     return out
 
