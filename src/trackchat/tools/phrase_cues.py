@@ -110,6 +110,7 @@ class CuePrefs:
     bars: list[int]
     sections: list[str]  # for memory_cues "sections"
     intro_end: bool
+    lead_in: list[int]  # memory cues this many bars before each hot cue point
 
     @property
     def memory_sections(self) -> list[str]:
@@ -125,6 +126,7 @@ def _prefs(
     bars_left: Sequence[int] | None = None,
     sections: Sequence[str] | None = None,
     intro_end: bool | None = None,
+    lead_in_bars: Sequence[int] | None = None,
 ) -> CuePrefs:
     saved = state.config.cues
     wanted = list(saved.sections if sections is None else sections)
@@ -141,6 +143,7 @@ def _prefs(
         bars=_check_bars(saved.bars_left if bars_left is None else bars_left),
         sections=wanted,
         intro_end=saved.intro_end if intro_end is None else intro_end,
+        lead_in=_check_bars(saved.lead_in_bars if lead_in_bars is None else lead_in_bars),
     )
 
 
@@ -153,8 +156,13 @@ def _colour_name(c: core_cues.Cue) -> str | None:
 
 def _trackchat_name(comment: str) -> bool:
     """A point name TrackChat gives its cues ("Intro", "Drop 2", "16 bars left")."""
-    return comment == "Intro end" or (
-        cue_schemes.role_of(comment) is not None or cue_schemes.parse_bars_left(comment) is not None
+    return (
+        comment == "Intro end"
+        or cue_schemes.parse_bars_before(comment) is not None
+        or (
+            cue_schemes.role_of(comment) is not None
+            or cue_schemes.parse_bars_left(comment) is not None
+        )
     )
 
 
@@ -163,7 +171,14 @@ def _target_colour(
 ) -> str | None:
     """The scheme's colour for an existing cue TrackChat named, or None."""
     own = cue_schemes.parse_bars_left(comment)
-    return cue_schemes.colour_for(comment, [*bars, *([own] if own else [])], scheme, hot=hot)
+    before = cue_schemes.parse_bars_before(comment)
+    return cue_schemes.colour_for(
+        comment,
+        [*bars, *([own] if own else [])],
+        scheme,
+        hot=hot,
+        lead_in=sorted({*cue_schemes.DEFAULT_LEAD_IN, *([before[0]] if before else [])}),
+    )
 
 
 def _colour_number(kind: int, colour: str | None) -> int | None:
@@ -223,14 +238,28 @@ def _track_cues(
             scheme=scheme,
         )
 
+    def all_points() -> list[NewCue]:
+        return points([], phrase_cues.SECTIONS)
+
     if cue_type in ("memory", "both"):
         memory_ms = [c.in_ms for c in existing if not c.is_hot]
-        out.add += [(0, c) for c in points(memory_ms, prefs.memory_sections)]
+        memory = points(memory_ms, prefs.memory_sections)
+        if prefs.lead_in:  # D-42: lead-ins before the pattern's hot cue points
+            targets = [pt for _, pt in hot_cue_patterns.layout(prefs.pattern, all_points())]
+            memory += phrase_cues.lead_ins(
+                beat_ms,
+                targets,
+                prefs.lead_in,
+                [c.in_ms for c in existing if not c.is_loop] + [c.ms for c in memory],
+                phrase_cues.phrase_starts(marks, a.structure.mood if a.structure else None),
+                scheme,
+            )
+        out.add += [(0, c) for c in memory]
     if cue_type in ("hot", "both"):
         hot = [c for c in existing if c.is_hot and not c.is_loop]
         by_id = {c.id: c for c in existing}
         # Every phrase start is offered; the pattern picks (D-41).
-        layout = hot_cue_patterns.layout(prefs.pattern, points([], phrase_cues.SECTIONS))
+        layout = hot_cue_patterns.layout(prefs.pattern, all_points())
         if redo:  # D-39: TrackChat's own hot cues are laid out again
             ours = [c for c in hot if _trackchat_name(c.comment)]
             in_place = {
@@ -273,6 +302,7 @@ def get_phrases(
     colour_scheme: str | None = None,
     hot_cue_pattern: str | None = None,
     memory_cues: MemoryCues | None = None,
+    lead_in_bars: list[int] | None = None,
 ) -> TrackPhrases:
     state = rt.load_config()
     prefs = _prefs(
@@ -283,6 +313,7 @@ def get_phrases(
         bars_left=bars_left,
         sections=sections,
         intro_end=intro_end,
+        lead_in_bars=lead_in_bars,
     )
     lib = rt.library(state)
     idx = lib.index()
@@ -369,6 +400,7 @@ def plan_phrase_cues(
     redo_hot_cues: bool = False,
     hot_cue_pattern: str | None = None,
     memory_cues: MemoryCues | None = None,
+    lead_in_bars: list[int] | None = None,
 ) -> Plan:
     """Cues at the intro, the end of the intro, the outro, N bars before the
     end and the start of each drop, breakdown or chorus, from Rekordbox's
@@ -382,6 +414,7 @@ def plan_phrase_cues(
         bars_left=bars_left,
         sections=sections,
         intro_end=intro_end,
+        lead_in_bars=lead_in_bars,
     )
     scheme, bars = prefs.scheme, prefs.bars
     if recolour and not colours:
@@ -497,6 +530,13 @@ def plan_phrase_cues(
             f"Memory cues at {what}, plus the countdown. Each cue is named for the phrase that "
             "starts there; a bar point on a phrase start takes the phrase's name ([also ...]). "
             "Points within two beats of a memory cue the track already has are left out."
+            + (
+                f" Lead-ins: memory cues {' and '.join(map(str, prefs.lead_in))} bars before "
+                f"each hot cue point of {prefs.pattern.title}, unless a hot or memory cue is "
+                "already within two beats."
+                if prefs.lead_in
+                else ""
+            )
         )
     if cue_type in ("hot", "both"):
         warnings.append(
@@ -730,6 +770,7 @@ def _settings_result(state: ConfigState, message: str) -> CueSettingsResult:
         bars_left=list(c.bars_left),
         sections=list(c.sections),
         intro_end=c.intro_end,
+        lead_in_bars=list(c.lead_in_bars),
         message=message,
     )
 
@@ -748,6 +789,7 @@ def save_cue_settings(
     bars_left: list[int] | None = None,
     sections: list[Section] | None = None,
     intro_end: bool | None = None,
+    lead_in_bars: list[int] | None = None,
 ) -> CueSettingsResult:
     """Save cue settings in config.toml's [cues] for every chat (FR-113, D-41).
     Only the settings given change. Never the library, writes or other settings."""
@@ -765,6 +807,7 @@ def save_cue_settings(
         bars_left=bars_left,
         sections=sections,
         intro_end=intro_end,
+        lead_in_bars=lead_in_bars,
     )
     old = state.config.cues
     new = CueSettings(
@@ -774,6 +817,7 @@ def save_cue_settings(
         bars_left=prefs.bars,
         sections=prefs.sections,
         intro_end=prefs.intro_end,
+        lead_in_bars=prefs.lead_in,
     )
     try:
         saved = config.save_cue_settings(rt.data_dir, new)

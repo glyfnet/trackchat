@@ -38,6 +38,8 @@ class CueSettings(BaseModel):
     colour_scheme: str | None = None  # None: cue_colour_scheme, else the default
     memory_cues: MemoryCues = "every_phrase"
     bars_left: list[int] = Field(default=[32, 16], max_length=8)
+    #: Memory cues this many bars before each hot cue point; [] for none (FR-115).
+    lead_in_bars: list[int] = Field(default=[32, 16], max_length=4)
     #: For memory_cues "sections".
     sections: list[str] = Field(default=["build", "drop", "breakdown", "chorus"])
     intro_end: bool = True

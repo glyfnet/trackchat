@@ -154,6 +154,20 @@ def bars_left_name(bars: int) -> str:
     return f"{bars} bars left"
 
 
+#: Lead-in memory cues before each hot cue, in bars (FR-115, D-42).
+DEFAULT_LEAD_IN = (32, 16)
+
+
+def bars_before_name(bars: int, target: str) -> str:
+    """A lead-in cue's name: "32 bars before Drop 2"."""
+    return f"{bars} bars before {target}"
+
+
+def parse_bars_before(comment: str) -> tuple[int, str] | None:
+    head, sep, target = comment.partition(" bars before ")
+    return (int(head), target) if sep and head.isdigit() and target else None
+
+
 def parse_bars_left(comment: str) -> int | None:
     """N for "N bars left", alone or as the mix point of a shared name."""
     first, second = split_name(comment)
@@ -178,7 +192,12 @@ def get_scheme(name: str | None) -> Scheme | None:
 
 
 def colour_for(
-    comment: str, bars_left: Sequence[int], scheme: Scheme, *, hot: bool = False
+    comment: str,
+    bars_left: Sequence[int],
+    scheme: Scheme,
+    *,
+    hot: bool = False,
+    lead_in: Sequence[int] = DEFAULT_LEAD_IN,
 ) -> str | None:
     """The scheme's colour for a point name, or None for a name it doesn't know.
     A shared name takes its section's colour on a hot cue and its mix point's
@@ -186,6 +205,9 @@ def colour_for(
     first, second = split_name(comment)
     if second is not None:
         return colour_for(first if hot else second, bars_left, scheme)
+    before = parse_bars_before(comment)
+    if before is not None:  # a lead-in counts down to its hot cue like the end
+        return scheme.countdown_colour(before[0], lead_in)
     role = role_of(comment)
     if role is not None:
         return scheme.colours[role]

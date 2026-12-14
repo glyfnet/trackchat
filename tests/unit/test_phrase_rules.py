@@ -16,6 +16,8 @@ from trackchat.core.phrase_cues import (
     PhraseMark,
     assign_pads,
     frames,
+    lead_ins,
+    phrase_starts,
     plan_cues,
     section_points,
 )
@@ -337,3 +339,36 @@ def test_patterns_from_guides() -> None:
     assert list(order.values()) == [p.comment for p in pts]
     for pattern in PATTERNS.values():
         assert table(pattern).startswith("| Pad | Holds |")
+
+
+def test_lead_ins_before_hot_cue_points() -> None:
+    """D-42: memory cues 32 and 16 bars before each hot cue point, unless marked."""
+    marks = [
+        PhraseMark(1, "Intro"),
+        PhraseMark(129, "Chorus"),
+        PhraseMark(193, "Down"),
+        PhraseMark(257, "Chorus"),
+        PhraseMark(321, "Outro"),
+    ]
+    starts = phrase_starts(marks, "high")
+    assert starts == {1: "Intro", 129: "Drop", 193: "Breakdown", 257: "Drop 2", 321: "Outro"}
+    targets = [NewCue(MS[b - 1], b, n) for b, n in starts.items()]
+    near = MS[129 - 64 - 1 + 1]  # one beat after 16 bars before the drop: already marked
+    got = lead_ins(MS, targets, [32, 16], [near], starts, SCHEMES["mix_zones"])
+    names = {c.comment: (c.beat, c.colour, c.also) for c in got}
+    # Phrases here are 16 bars long, so most lead-ins land on a phrase start and
+    # are named for it (D-41); 65 is marked by a cue already, so nothing goes there.
+    assert names == {
+        "Intro": (1, "green", ("32 bars before Drop",)),
+        "Drop": (129, "pink", ("16 bars before Breakdown",)),
+        "Breakdown": (193, "blue", ("16 bars before Drop 2",)),
+        "Drop 2": (257, "pink", ("16 bars before Outro",)),
+    }
+    # Off the phrase grid, a lead-in keeps its bar name and the countdown colour.
+    odd = [NewCue(MS[300], 301, "Drop 3")]
+    got = lead_ins(MS, odd, [32, 16], [], starts, SCHEMES["mix_zones"])
+    assert [(c.comment, c.colour) for c in got] == [
+        ("32 bars before Drop 3", "orange"),
+        ("16 bars before Drop 3", "red"),
+    ]
+    assert lead_ins(MS, targets, [], [], starts) == []

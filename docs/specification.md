@@ -79,6 +79,7 @@ D-01 to D-04 are in the requirements. Decisions this spec adds:
 | D-39 | **Hot cues only where you jump to, on a fixed bank** (maintainer's decisions 2026-12-10, T42; replaces D-36's time order and D-37's pad tiers). Memory cues take every point; hot cues take only Intro, Drop, Chorus, Breakdown, Build and Outro, never Intro end or the countdown. One point per run of the same phrase. Pads: A Intro, B first drop or chorus, C first breakdown (two or more), D second drop or chorus, E the one before the last (four or more), F the last (three or more), G last breakdown, H Outro; empty C to F take leftover drops and choruses, then breakdowns, then builds, in time order (the maintainer chose C for the first breakdown). Builds are now in the default `sections`. `redo_hot_cues` (the maintainer's choice of an opt-in) removes hot cues named with a TrackChat point name that aren't on their layout pad and lays the track out again; other hot cues are never touched. | Pads are scarce and DJs press them to jump; countdown spots are for seeing on the waveform. A fixed bank means the same pad does the same thing on every track. Points crowded out by a mix point no longer lose their pad: hot points are planned without the Intro end and countdown. |
 | D-40 | **One spot, one name** (maintainer's bug report 2026-12-10, T43). A section that starts within 2 beats of the Intro end or an N bars left point no longer gives that spot a memory cue named for the mix point and a hot cue named for the section: both are named `<section> / <mix point>` ("Drop / Intro end", "Breakdown 2 / 32 bars left"), at the section's beat. On the fixture, about 190 tracks go straight from the intro into an Up or Chorus phrase, and about 86 have a breakdown or drop starting exactly on a countdown point. A shared name's role is its section (it can go on a pad); its colour is the section's on a hot cue and the mix point's on a memory cue. `plan_remove_cues` comments match either part. | The labels were right (the section does start there, by Rekordbox's phrase analysis), but two names on one spot looked like a mislabel. Section first, so a CDJ's short pad label shows the section. Cues already written keep their names; re-plan to get the shared names. |
 | D-41 | **Hot cue patterns, phrase names first, memory cues at every phrase change, settings saved for every chat** (maintainer's decisions 2026-12-14, T44; replaces D-39's single layout and D-40's shared names). Hot cues follow a named pattern (`core/hot_cue_patterns.py`): `trackchat_bank` (D-39, the default), `four_jobs` (Digital DJ Tips: start, breakdown, the drop after it, mix-out on A, B, C, H), `six_sections` (VirtualDJ: intro, groove, first drop, breakdown, final drop, outro), `mix_template` (Digital DJ Pool: first downbeat, mix-in, hook, main drop, breakdown, mix-out; G and H open) and `time_order` (D-36). A point is used once; a pad whose point is already used stays empty so the others keep their places. A guide's vocal or hook is read as the first Verse, else the first Build (Rekordbox has no vocal detection). Every cue is named for the phrase starting on its beat (the maintainer's rule): the Intro end is always a phrase start, so it is named for that phrase; an N bars left point within 2 beats of a phrase start takes its name and beat; the bar points are kept in `NewCue.also` and shown as `[also ...]`. Memory cues default to `every_phrase` (the maintainer's choice): a cue at each run start of every phrase, Verse and Bridge included (`Verse 1` and `Verse 2` are different runs, named Verse and Verse 2). Settings live in config.toml `[cues]` (`CueSettings`); `save_cue_settings` (the maintainer's choice of saving from chat) rewrites only that table and undoes any result that changes another setting or doesn't parse; names are checked on use, so a typo there never turns writes off. Call arguments override the saved settings. | Guides agree on the same pads for the same jobs on every track, not on the jobs, so the user chooses. A cue named for the phrase that starts there reads the same on the waveform and the pads. Older CDJs reportedly show only 10 memory cues per track from USB, which every_phrase can exceed; `memory_cues = "sections"` keeps fewer. |
+| D-42 | **Lead-in memory cues before hot cues** (maintainer's request 2026-12-14, T44). Whenever memory cues are planned, the chosen pattern's hot cue points (whether or not hot cues are being added) each get memory cues `lead_in_bars` before them (`[cues] lead_in_bars`, default [32, 16], [] for none), named "32 bars before Drop 2" and coloured like the countdown (the smallest count `countdown[0]`). A lead-in before the first beat, or within 2 beats of any existing hot or memory cue, a memory cue being added or a lead-in kept before it, is left out. One on a phrase start is named for the phrase (D-41) with the bar name in `also`. | A DJ mixing in wants to see the phrase before a drop coming, wherever the pads are. Skipping marked spots keeps one cue per spot. |
 
 ## 3. Architecture
 
@@ -240,7 +241,7 @@ change log); tests use it. Every key is optional:
 | `debug_log` | `false` | NFR-11. Writes a log file to `user_log_dir`. Only this log may contain paths or titles. |
 | `import_folder` | `~/Music/TrackChat Imports` | FR-90. Where `extract_zip` creates a folder per zip. |
 | `cue_colour_scheme` | `mix_zones` | FR-107. The cue colour scheme used when a call names none: `mix_zones`, `energy`, `sections` or `club`. `[cues] colour_scheme` wins over it. |
-| `[cues]` | see D-41 | FR-113. `hot_cue_pattern`, `colour_scheme`, `memory_cues` (`every_phrase` or `sections`), `bars_left` ([32, 16]), `sections` (for `sections`; build, drop, breakdown, chorus), `intro_end` (true). Saved by `save_cue_settings`; call arguments override. |
+| `[cues]` | see D-41 | FR-113. `hot_cue_pattern`, `colour_scheme`, `memory_cues` (`every_phrase` or `sections`), `bars_left` ([32, 16]), `sections` (for `sections`; build, drop, breakdown, chorus), `intro_end` (true), `lead_in_bars` ([32, 16], D-42). Saved by `save_cue_settings`; call arguments override. |
 
 `get_library_status` reports the config path and whether writes are on,
 so Claude can tell the user how to enable them.
@@ -684,7 +685,7 @@ the only one that writes the Rekordbox library.
 | `list_cue_colour_schemes` (R) | FR-107 | `{bars_left?}` | Each scheme's name, title, description, source, rows (point, colour) and `table` (Markdown), and `current` (config `cue_colour_scheme`). An unknown `colour_scheme` elsewhere is `INVALID_INPUT` naming the schemes. |
 | `list_hot_cue_patterns` (R) | FR-112 | `{}` | Each pattern's name, title, description, source and `table` (Markdown), and `current`. |
 | `get_cue_settings` (R) | FR-113 | `{}` | The `[cues]` settings in effect and the config path. |
-| `save_cue_settings` (C) | FR-113 | `{hot_cue_pattern?, colour_scheme?, memory_cues?, bars_left?, sections?, intro_end?}` | Only the given settings change; names are checked first (`INVALID_INPUT`). Rewrites only `[cues]` in config.toml. |
+| `save_cue_settings` (C) | FR-113 | `{hot_cue_pattern?, colour_scheme?, memory_cues?, bars_left?, sections?, intro_end?, lead_in_bars?}` | Only the given settings change; names are checked first (`INVALID_INPUT`). Rewrites only `[cues]` in config.toml. |
 
 ## 9. Core algorithms (`core/`, pure)
 
@@ -957,6 +958,12 @@ Intro end takes the name of its phrase, and an N bars left point within 2
 beats of a phrase start takes that phrase's name and beat. The bar point
 goes in `also`. Two points within 2 beats are one, named for the phrase.
 
+**Lead-ins (D-42):** with memory cues, each hot cue point of the pattern
+gets memory cues `lead_in_bars` bars before it (`phrase_cues.lead_ins`),
+named "N bars before <point>" or, on a phrase start, for the phrase; left
+out before beat 1 or within 2 beats of any hot or memory cue, existing or
+being added.
+
 **Hot cues (T39, D-41):** every point, with all sections, is offered to the
 chosen pattern (`hot_cue_patterns.layout`), which fills pads A–H (Kinds 1,
 2, 3, 5–9). `trackchat_bank`: A Intro; B first Drop or Chorus; C first
@@ -1084,7 +1091,7 @@ skill being followed (requirements §1.7).
 | `usb` (FR-88, FR-89, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; `compare_usb` with a plugged-in stick; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
 | `new-music` (FR-94, FR-90–93) | `/trackchat:new-music <zip or "from Apple Music">` | Find the stage name (the one tag in My Tag section "Imported by", or ask); from a zip: `inspect_zip`, `extract_zip`, optionally `add_to_apple_music`; or `compare_apple_music`; then `plan_import` with `my_tags` and apply after confirmation. Imports Music's copy of each file. |
 | `shop` (FR-99–102) | `/trackchat:shop <"upgrades", "artists" or a downloads folder>` | Upgrade list (`find_upgrades`) or artists to follow (`rank_artists`) with search phrases for the store; after downloading, `match_downloads`, then `plan_upgrade_files` for upgrades and `plan_import` for new tracks, each applied after confirmation. Never searches or downloads from a store (D-34). |
-| `cues` (FR-103–114) | `/trackchat:cues <tracks or playlist>` | Show the colour schemes as tables and let the user pick (`list_cue_colour_schemes`), agree cue type, sections and tracks, optionally show one with `get_phrases`, `plan_phrase_cues`, go through taken pads track by track and re-plan with `replace_hot_cues_on`, apply after confirmation; `plan_remove_cues` only when asked. |
+| `cues` (FR-103–115) | `/trackchat:cues <tracks or playlist>` | Show the colour schemes as tables and let the user pick (`list_cue_colour_schemes`), agree cue type, sections and tracks, optionally show one with `get_phrases`, `plan_phrase_cues`, go through taken pads track by track and re-plan with `replace_hot_cues_on`, apply after confirmation; `plan_remove_cues` only when asked. |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
@@ -1281,7 +1288,7 @@ Every task ends with `make check` passing.
 | T41 | Approval window for every write: `dialogs.py` (shared with `enable_writes`), `safety/approval.py`, `apply_plan` step 5a; skills and instructions | FR-109, D-38 |
 | T42 | Hot cues only at jump points on a fixed pad layout, builds by default, `redo_hot_cues` | FR-110, D-39 |
 | T43 | Shared names where a section starts on the Intro end or a countdown point | FR-111, D-40 |
-| T44 | Hot cue patterns (`list_hot_cue_patterns`), phrase-first names, memory cues at every phrase change, `[cues]` settings (`get_cue_settings`, `save_cue_settings`) | FR-112–114, D-41 |
+| T44 | Hot cue patterns (`list_hot_cue_patterns`), phrase-first names, memory cues at every phrase change, `[cues]` settings (`get_cue_settings`, `save_cue_settings`), lead-in memory cues | FR-112–115, D-41, D-42 |
 
 Milestones: **M1, read-only and useful** (T1–T6). **M2, safe edits and
 playlists** (T7–T11). **M3, full v1** (T12–T19).
@@ -1342,7 +1349,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-109 | D-38, §10.2, every skill that applies, T41 |
 | FR-110 | D-39, §8.7, §9.18, `cues` skill, T42 |
 | FR-111 | D-40, §9.18, `cues` skill, T43 |
-| FR-112–114 | D-41, §5, §8.7, §9.18, `cues` skill, T44 |
+| FR-112–115 | D-41, D-42, §5, §8.7, §9.18, `cues` skill, T44 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |

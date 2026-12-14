@@ -5072,7 +5072,7 @@ Output:
 
 ## get_cue_settings
 
-The cue settings every chat uses (config.toml [cues]): hot cue pattern, colour scheme, memory_cues (every_phrase or sections), bars_left, sections, intro_end.
+The cue settings every chat uses (config.toml [cues]): hot cue pattern, colour scheme, memory_cues (every_phrase or sections), bars_left, sections, intro_end, lead_in_bars (memory cues that many bars before each hot cue point).
 
 Returns `CueSettingsResult`.
 
@@ -5117,6 +5117,13 @@ Output:
       "title": "Intro End",
       "type": "boolean"
     },
+    "lead_in_bars": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Lead In Bars",
+      "type": "array"
+    },
     "memory_cues": {
       "title": "Memory Cues",
       "type": "string"
@@ -5141,6 +5148,7 @@ Output:
     "bars_left",
     "sections",
     "intro_end",
+    "lead_in_bars",
     "message"
   ],
   "title": "CueSettingsResult",
@@ -6139,6 +6147,7 @@ A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bri
 | `colour_scheme` | string or null |  | `null` |
 | `hot_cue_pattern` | string or null |  | `null` |
 | `memory_cues` | "every_phrase" \\| "sections" or null |  | `null` |
+| `lead_in_bars` | list[integer] or null |  | `null` |
 
 Returns `TrackPhrases`.
 
@@ -6209,6 +6218,21 @@ Input:
       ],
       "default": null,
       "title": "Intro End"
+    },
+    "lead_in_bars": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lead In Bars"
     },
     "memory_cues": {
       "anyOf": [
@@ -11331,7 +11355,7 @@ Output:
 
 ## plan_phrase_cues
 
-Preview adding cues from Rekordbox's phrase analysis. Unset arguments come from the saved cue settings (get_cue_settings). Memory cues: memory_cues every_phrase (a cue at every phrase change) or sections (the Intro, Intro end and Outro plus the sections listed), plus bars_left bars before the end. Each cue is named for the phrase that starts there (Drop for a Chorus of a high-mood track, Chorus otherwise, Breakdown for Down, Build for Up, Verse, Bridge); a bar point on a phrase start takes the phrase's name. Hot cues: on the pads of hot_cue_pattern (list_hot_cue_patterns). Coloured by colour_scheme (list_cue_colour_schemes), or colours=false for none; uncoloured TrackChat cues get coloured too, and with recolour=true coloured ones are changed to the scheme. redo_hot_cues=true removes TrackChat-named hot cues not in the pattern and lays them out again. Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on. Show the plan, then apply_plan.
+Preview adding cues from Rekordbox's phrase analysis. Unset arguments come from the saved cue settings (get_cue_settings). Memory cues: memory_cues every_phrase (a cue at every phrase change) or sections (the Intro, Intro end and Outro plus the sections listed), plus bars_left bars before the end, plus lead_in_bars bars before each hot cue point of the pattern (default 32 and 16; [] for none) where no hot or memory cue is already. Each cue is named for the phrase that starts there (Drop for a Chorus of a high-mood track, Chorus otherwise, Breakdown for Down, Build for Up, Verse, Bridge); a bar point on a phrase start takes the phrase's name. Hot cues: on the pads of hot_cue_pattern (list_hot_cue_patterns). Coloured by colour_scheme (list_cue_colour_schemes), or colours=false for none; uncoloured TrackChat cues get coloured too, and with recolour=true coloured ones are changed to the scheme. redo_hot_cues=true removes TrackChat-named hot cues not in the pattern and lays them out again. Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on. Show the plan, then apply_plan.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -11349,6 +11373,7 @@ Preview adding cues from Rekordbox's phrase analysis. Unset arguments come from 
 | `redo_hot_cues` | boolean |  | `false` |
 | `hot_cue_pattern` | string or null |  | `null` |
 | `memory_cues` | "every_phrase" \\| "sections" or null |  | `null` |
+| `lead_in_bars` | list[integer] or null |  | `null` |
 
 Returns `Plan`.
 
@@ -11853,6 +11878,21 @@ Input:
       ],
       "default": null,
       "title": "Intro End"
+    },
+    "lead_in_bars": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lead In Bars"
     },
     "max_existing_cues": {
       "anyOf": [
@@ -16952,6 +16992,7 @@ Save the user's cue choices in config.toml [cues] so every chat uses them. Only 
 | `bars_left` | list[integer] or null |  | `null` |
 | `sections` | list["verse" \\| "build" \\| "drop" \\| "breakdown" \\| "chorus" \\| "bridge"] or null |  | `null` |
 | `intro_end` | boolean or null |  | `null` |
+| `lead_in_bars` | list[integer] or null |  | `null` |
 
 Returns `CueSettingsResult`.
 
@@ -17012,6 +17053,21 @@ Input:
       ],
       "default": null,
       "title": "Intro End"
+    },
+    "lead_in_bars": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lead In Bars"
     },
     "memory_cues": {
       "anyOf": [
@@ -17087,6 +17143,13 @@ Output:
       "title": "Intro End",
       "type": "boolean"
     },
+    "lead_in_bars": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Lead In Bars",
+      "type": "array"
+    },
     "memory_cues": {
       "title": "Memory Cues",
       "type": "string"
@@ -17111,6 +17174,7 @@ Output:
     "bars_left",
     "sections",
     "intro_end",
+    "lead_in_bars",
     "message"
   ],
   "title": "CueSettingsResult",

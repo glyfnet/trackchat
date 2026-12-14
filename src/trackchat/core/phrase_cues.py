@@ -40,6 +40,7 @@ from dataclasses import dataclass
 
 from trackchat.core.cue_schemes import (
     Scheme,
+    bars_before_name,
     bars_left_name,
     colour_for,
     parse_bars_left,
@@ -195,6 +196,52 @@ def assign_pads(
     return HotCuePlan(add, conflicts)
 
 
+def phrase_starts(phrases: Sequence[PhraseMark], mood: str | None) -> dict[int, str]:
+    """Beat -> the name of the phrase run starting there, numbered across the track."""
+    if not phrases:
+        return {}
+    starts = dict(section_points(phrases, mood, SECTIONS))
+    starts[phrases[0].beat] = "Intro"
+    o = _closing_start(phrases, "Outro")
+    if o is not None and o > 0:
+        starts[phrases[o].beat] = "Outro"
+    return starts
+
+
+def lead_ins(
+    beat_ms: Sequence[int],
+    targets: Sequence[NewCue],
+    lead_bars: Sequence[int],
+    taken_ms: Sequence[int],
+    starts: dict[int, str],
+    scheme: Scheme | None = None,
+) -> list[NewCue]:
+    """Memory cues N bars before each hot cue point (FR-115, D-42).
+
+    `targets` are the points a hot cue pattern puts on pads. A lead-in is
+    left out before the first beat, or within MIN_GAP_BEATS of a cue in
+    `taken_ms` (the track's memory and hot cues and the memory cues being
+    added) or of a lead-in kept before it. One on a phrase start is named for
+    the phrase (D-41) and keeps its bar name in `also`."""
+    taken = [nearest_beat(beat_ms, ms) for ms in taken_ms]
+    out: list[NewCue] = []
+    for target in sorted(targets, key=lambda t: t.ms):
+        for bars in sorted(set(lead_bars), reverse=True):
+            beat = target.beat - bars * BEATS_PER_BAR
+            if not 1 <= beat <= len(beat_ms):
+                continue
+            if any(abs(beat - b) < MIN_GAP_BEATS for b in taken):
+                continue
+            own = bars_before_name(bars, target.comment)
+            at = next((b for b in starts if abs(b - beat) < MIN_GAP_BEATS), None)
+            name, also, beat = (own, (), beat) if at is None else (starts[at], (own,), at)
+            colour = None if scheme is None else colour_for(name, (), scheme, lead_in=lead_bars)
+            taken.append(beat)
+            out.append(NewCue(beat_ms[beat - 1], beat, name, colour, also))
+    out.sort(key=lambda c: c.ms)
+    return out
+
+
 def plan_cues(
     beat_ms: Sequence[int],
     phrases: Sequence[PhraseMark],
@@ -220,11 +267,8 @@ def plan_cues(
     end = min(end_beat, last) if end_beat > 0 else last
     # Every phrase start's name, numbered across the track (whatever sections
     # are wanted, so "Drop 2" is the second drop either way).
-    starts = dict(section_points(phrases, mood, SECTIONS))
-    starts[phrases[0].beat] = "Intro"
+    starts = phrase_starts(phrases, mood)
     o = _closing_start(phrases, "Outro")
-    if o is not None and o > 0:
-        starts[phrases[o].beat] = "Outro"
 
     def phrase_at(beat: int) -> int | None:
         return next((b for b in starts if abs(b - beat) < MIN_GAP_BEATS), None)

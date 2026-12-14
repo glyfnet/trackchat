@@ -42,6 +42,9 @@ def test_tool_checks_names_and_changes_only_what_is_given(tmp_path: Path) -> Non
     assert not (tmp_path / "config.toml").exists()
     first = phrase_cues.save_cue_settings(rt, hot_cue_pattern="six_sections")
     second = phrase_cues.save_cue_settings(rt, colour_scheme="energy", memory_cues="sections")
+    third = phrase_cues.save_cue_settings(rt, lead_in_bars=[])
+    assert third.lead_in_bars == [] and second.lead_in_bars == [32, 16]
+    assert third.colour_scheme == "energy"  # unchanged
     assert (second.hot_cue_pattern, second.colour_scheme) == ("six_sections", "energy")
     assert first.memory_cues == "every_phrase" and second.memory_cues == "sections"
     got = phrase_cues.get_cue_settings(rt)

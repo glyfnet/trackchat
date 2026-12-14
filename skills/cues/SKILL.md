@@ -26,6 +26,12 @@ outro, the bar points and the sections listed. Older CDJs reportedly show
 only 10 memory cues per track from a USB stick; mention `sections` if the
 user plays those.
 
+**Lead-ins (FR-115):** memory cues also go 32 and 16 bars before each
+hot cue point of the pattern (`lead_in_bars`; `[]` for none), named "32
+bars before Drop 2", where no hot or memory cue already marks the spot.
+On a phrase start they're named for the phrase. They're added whenever
+memory cues are, even when the hot cues themselves aren't.
+
 **Hot cues** follow a **pattern** (`list_hot_cue_patterns`), each from a
 published hot cue guide, so the same pad does the same job on every
 track: `trackchat_bank` (default, all eight pads), `four_jobs`,
@@ -76,7 +82,8 @@ call `apply_plan` again unless the user asks.
    description, its source and its `table` as it is. Say there is no
    single standard and that one pattern and one scheme across the library
    keep a pad and a colour meaning one thing. Ask them to pick, and ask
-   about memory cues (`every_phrase` or `sections`) and the bar points.
+   about memory cues (`every_phrase` or `sections`), the bar points before
+   the end and the lead-ins before hot cues (`lead_in_bars`).
    Then `save_cue_settings` with **only** what they chose, and say it
    applies to every chat from now on. Never save a choice they didn't
    make. If they switch colour scheme and want their earlier TrackChat
@@ -113,7 +120,7 @@ Only when the user asks. `plan_remove_cues` needs `track_ids` or a
 `query`; filter with `cue_type` (`hot`, `memory`, `any`), `pads` (A to H)
 and `comments` (exact names, for example `["Intro", "Build", "Drop",
 "Drop 2", "Breakdown", "Verse", "Chorus", "Bridge", "Outro", "32 bars
-left", "16 bars left"]` for the phrase cues). A name also matches the
+left", "16 bars left", "32 bars before Drop"]` for the phrase cues). A name also matches the
 older shared names: "Intro end" removes "Drop / Intro end". Show
 every cue listed, ask, then `apply_plan`.
 
