@@ -335,6 +335,27 @@ def test_patterns_from_guides() -> None:
         "E": "Breakdown",
         "F": "Outro",
     }
+    assert _bank(pts, "groove_bank") == {
+        "A": "Intro",
+        "B": "Build",  # no verse: the Intro end is the groove
+        "C": "Drop",
+        "D": "Breakdown",
+        "G": "Drop 2",
+        "H": "Outro",
+    }
+    many = _pts("Intro", "Verse", "Drop", "Breakdown", "Drop 2", "Drop 3", "Drop 4", "Outro")
+    assert _bank(many, "groove_bank") == {
+        "A": "Intro",
+        "B": "Verse",
+        "C": "Drop",
+        "D": "Breakdown",
+        "E": "Drop 2",  # the free pads get the other drops, in song order
+        "F": "Drop 3",
+        "G": "Drop 4",
+        "H": "Outro",
+    }
+    no_down = _bank(_pts("Intro", "Drop", "Drop 2", "Drop 3", "Outro"), "groove_bank")
+    assert no_down == {"A": "Intro", "C": "Drop", "D": "Drop 2", "G": "Drop 3", "H": "Outro"}
     order = _bank(pts, "time_order")
     assert list(order.values()) == [p.comment for p in pts]
     for pattern in PATTERNS.values():

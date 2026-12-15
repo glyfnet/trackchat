@@ -129,6 +129,7 @@ validation) is enforced by the server.
 | FR-113 | S | Keep the user's cue settings (hot cue pattern, colour scheme, memory cue coverage, bars before the end, sections, intro end) in config.toml so every chat uses them; save them from chat only with choices the user made, changing nothing else. | config.toml |
 | FR-114 | S | Add a memory cue at every phrase change by default, and name each cue for the phrase that starts on its beat; a bar-count point keeps its own name only where no phrase starts. | ANLZ `PSSI`, `djmdCue` |
 | FR-115 | S | Add memory cues a configurable number of bars (default 32 and 16) before each hot cue point of the chosen pattern, where no hot or memory cue already marks the spot. | `djmdCue` |
+| FR-116 | S | Offer a `groove_bank` hot cue pattern (A Intro, B groove, C first drop, D first breakdown, G last drop, H Outro, free pads filled with the other drops and choruses); let the user put lead-ins before every phrase change instead of only before hot cue points; and let them leave out memory cues where a hot cue is. All three saved in the cue settings. | `djmdCue` |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures

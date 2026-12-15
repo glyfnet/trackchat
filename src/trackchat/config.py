@@ -23,6 +23,7 @@ DATA_DIR_ENV = "TRACKCHAT_DATA_DIR"
 
 
 MemoryCues = Literal["every_phrase", "sections"]
+LeadInTo = Literal["hot_cues", "every_phrase"]
 CUE_SECTIONS = ("verse", "build", "drop", "breakdown", "chorus", "bridge")
 
 
@@ -40,6 +41,10 @@ class CueSettings(BaseModel):
     bars_left: list[int] = Field(default=[32, 16], max_length=8)
     #: Memory cues this many bars before each hot cue point; [] for none (FR-115).
     lead_in_bars: list[int] = Field(default=[32, 16], max_length=4)
+    #: Lead-ins go before each hot cue point, or before every phrase change (FR-116).
+    lead_in_to: LeadInTo = "hot_cues"
+    #: False: no memory cue where a hot cue is or will be (FR-116).
+    memory_at_hot_cues: bool = True
     #: For memory_cues "sections".
     sections: list[str] = Field(default=["build", "drop", "breakdown", "chorus"])
     intro_end: bool = True

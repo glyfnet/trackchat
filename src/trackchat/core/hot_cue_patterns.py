@@ -54,7 +54,8 @@ class _Points:
         return items[i]
 
     def groove(self) -> NewCue | None:
-        found = self.verses or self.intro_end
+        """The first verse, else the Intro end, unless the drop starts there."""
+        found = [p for p in self.verses or self.intro_end if p not in self.drops]
         return found[0] if found else None
 
     def hook(self) -> NewCue | None:
@@ -88,6 +89,21 @@ def _bank(p: _Points) -> Slots:
 
 def _bank_fill(p: _Points) -> list[NewCue]:
     return [*p.drops, *p.downs, *p.builds]
+
+
+def _groove_bank(p: _Points) -> Slots:
+    return {
+        "A": p.nth(p.intro, 0),
+        "B": p.groove(),
+        "C": p.nth(p.drops, 0),
+        "D": p.nth(p.downs, 0),
+        "G": p.nth(p.drops, -1, at_least=2),
+        "H": p.nth(p.outro, 0),
+    }
+
+
+def _drops_fill(p: _Points) -> list[NewCue]:
+    return list(p.drops)
 
 
 def _four_jobs(p: _Points) -> Slots:
@@ -160,6 +176,24 @@ PATTERNS: dict[str, Pattern] = {
             ),
             _bank,
             _bank_fill,
+        ),
+        Pattern(
+            "groove_bank",
+            "Groove bank (intro, groove, first and last drop)",
+            "Intro, groove, first drop and first breakdown early; last drop and Outro on "
+            "G and H; E and F (and any empty pad from C) get the other drops and choruses.",
+            "The maintainer's layout (FR-116).",
+            (
+                ("A", "Intro"),
+                ("B", "Groove: first verse, else Intro end"),
+                ("C", "First drop or chorus"),
+                ("D", "First breakdown"),
+                ("E-F", "Other drops or choruses, in song order"),
+                ("G", "Last drop or chorus (two or more)"),
+                ("H", "Outro"),
+            ),
+            _groove_bank,
+            _drops_fill,
         ),
         Pattern(
             "four_jobs",

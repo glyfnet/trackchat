@@ -1,4 +1,4 @@
-"""redo_hot_cues: TrackChat's old hot cues move to the fixed layout (D-39)."""
+"""_track_cues: redo_hot_cues (D-39), lead-ins and memory cues at hot cues (FR-116)."""
 
 from __future__ import annotations
 
@@ -48,3 +48,57 @@ def test_redo_moves_trackchat_cues_and_keeps_the_users() -> None:
     }
     plain = _track_cues(EDM, existing, cue_type="hot", prefs=PREFS, colours=False)
     assert plain.remove == [] and [c.comment for _, c, _ in plain.conflicts] == ["Drop"]
+
+
+# Phrases off the 16-bar grid, so lead-ins don't all land on phrase starts.
+ODD = Analysis(
+    BEATS,
+    Structure(
+        "high",
+        400,
+        (
+            Phrase(1, 1, "Intro"),
+            Phrase(97, 5, "Chorus"),
+            Phrase(161, 3, "Down"),
+            Phrase(289, 5, "Chorus"),
+            Phrase(353, 6, "Outro"),
+        ),
+    ),
+)
+
+
+def _beats(tc: object, kind: int) -> dict[int, str]:
+    return {c.beat: c.comment for k, c in tc.add if k == kind}  # type: ignore[attr-defined]
+
+
+def test_lead_ins_before_every_phrase_and_no_memory_cue_on_a_hot_cue() -> None:
+    state = ConfigState(Config(), Path("config.toml"))
+    old = _track_cues(ODD, [], cue_type="both", prefs=PREFS, colours=False)
+    hot = {c.beat for k, c in old.add if k > 0}
+    assert hot <= set(_beats(old, 0))  # D-32 default: memory cues there too
+
+    prefs = _prefs(
+        state,
+        hot_cue_pattern="groove_bank",
+        lead_in_to="every_phrase",
+        memory_at_hot_cues=False,
+        bars_left=[],
+    )
+    tc = _track_cues(ODD, [], cue_type="both", prefs=prefs, colours=False)
+    pads = {k: c.beat for k, c in tc.add if k > 0}
+    # A, C, D, G, H; no groove: the intro runs straight into the drop
+    assert pads == {1: 1, 3: 97, 5: 161, 8: 289, 9: 353}
+    memory = _beats(tc, 0)
+    assert not set(memory) & set(pads.values())  # FR-116: none on a hot cue
+    # Lead-ins before every phrase change, where nothing is yet.
+    assert memory == {33: "16 bars before Drop", 225: "16 bars before Drop 2"}
+
+    # Before hot cues only, the same here: every phrase is a hot cue point.
+    hot_only = _prefs(state, hot_cue_pattern="groove_bank", memory_at_hot_cues=False, bars_left=[])
+    assert _beats(_track_cues(ODD, [], cue_type="both", prefs=hot_only, colours=False), 0) == (
+        memory
+    )
+    # An existing hot cue counts too, for memory cues alone.
+    mine = [_hot("mine", 2, 97, "my drop")]
+    alone = _track_cues(ODD, mine, cue_type="memory", prefs=prefs, colours=False)
+    assert 97 not in _beats(alone, 0) and 161 in _beats(alone, 0)

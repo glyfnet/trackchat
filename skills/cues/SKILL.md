@@ -4,7 +4,7 @@ description: Add colour-coded memory cues, hot cues or both from Rekordbox's phr
 argument-hint: <tracks, a playlist, or "all tracks with only one cue">
 ---
 
-# Cues from phrases (FR-103 to FR-114)
+# Cues from phrases (FR-103 to FR-116)
 
 Rekordbox's phrase analysis marks each track's Intro, Up, Down, Chorus,
 Verse, Bridge and Outro. TrackChat reads it and adds cues as **memory
@@ -30,11 +30,20 @@ user plays those.
 hot cue point of the pattern (`lead_in_bars`; `[]` for none), named "32
 bars before Drop 2", where no hot or memory cue already marks the spot.
 On a phrase start they're named for the phrase. They're added whenever
-memory cues are, even when the hot cues themselves aren't.
+memory cues are, even when the hot cues themselves aren't. With
+`lead_in_to: "every_phrase"` they go before every phrase change instead
+(FR-116); on tracks whose phrases are 16 or 32 bars long most of those
+spots are phrase starts already, so few extra cues appear.
+
+**Memory cues on hot cues (FR-116):** by default a memory cue also goes
+where a hot cue is. `memory_at_hot_cues: false` leaves those out, so each
+spot has one cue: the hot cue.
 
 **Hot cues** follow a **pattern** (`list_hot_cue_patterns`), each from a
 published hot cue guide, so the same pad does the same job on every
-track: `trackchat_bank` (default, all eight pads), `four_jobs`,
+track: `trackchat_bank` (default, all eight pads), `groove_bank` (A
+Intro, B groove, C first drop, D first breakdown, E–F other drops, G last
+drop, H Outro), `four_jobs`,
 `six_sections`, `mix_template`, `time_order`. A pad whose point a track
 doesn't have stays empty. A pad holding another cue is never changed
 unless the user says so for that track. Hot cues TrackChat added under
@@ -43,7 +52,8 @@ hot cues with TrackChat's names that aren't in the pattern, keeps the
 user's own named cues, and lists each removal as a `-` line.
 
 **Saved settings (FR-113):** the pattern, colour scheme, memory cue
-coverage, bar points, sections and intro end are kept in TrackChat's
+coverage, bar points, sections, intro end, lead-ins and memory cues on
+hot cues are kept in TrackChat's
 config.toml (`get_cue_settings`), so every chat uses them. Arguments to
 a single plan override them for that plan only.
 
@@ -83,7 +93,9 @@ call `apply_plan` again unless the user asks.
    single standard and that one pattern and one scheme across the library
    keep a pad and a colour meaning one thing. Ask them to pick, and ask
    about memory cues (`every_phrase` or `sections`), the bar points before
-   the end and the lead-ins before hot cues (`lead_in_bars`).
+   the end, the lead-ins (`lead_in_bars`; before hot cues or every
+   phrase change, `lead_in_to`) and whether memory cues go where hot cues
+   are (`memory_at_hot_cues`).
    Then `save_cue_settings` with **only** what they chose, and say it
    applies to every chat from now on. Never save a choice they didn't
    make. If they switch colour scheme and want their earlier TrackChat

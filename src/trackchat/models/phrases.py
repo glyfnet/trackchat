@@ -93,5 +93,7 @@ class CueSettingsResult(BaseModel):
     bars_left: list[int]
     sections: list[str]  # for memory_cues "sections"
     intro_end: bool
-    lead_in_bars: list[int]  # memory cues this many bars before each hot cue
+    lead_in_bars: list[int]  # memory cues this many bars before ...
+    lead_in_to: str  # ... each hot cue point (hot_cues) or every phrase change
+    memory_at_hot_cues: bool  # false: no memory cue where a hot cue is
     message: str
