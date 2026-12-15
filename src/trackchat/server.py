@@ -744,13 +744,22 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         cue_type: RemoveType = "any",
         pads: list[str] | None = None,
         comments: list[str] | None = None,
+        on_hot_cues: bool = False,
     ) -> Plan:
         """Preview deleting cues from the given tracks (track_ids or query; required).
         Every filter given must match: cue_type hot, memory or any; pads (hot cue letters A
-        to H); comments (exact, any case: for example the phrase cue names). Only after the
+        to H); comments (exact, any case: for example the phrase cue names); on_hot_cues
+        (only memory cues within two beats of one of the track's hot cues). Only after the
         user asks for it; show the cues listed, then apply_plan."""
         return await rt.run(
-            phrase_cues.plan_remove_cues, rt, track_ids, query, cue_type, pads, comments
+            phrase_cues.plan_remove_cues,
+            rt,
+            track_ids,
+            query,
+            cue_type,
+            pads,
+            comments,
+            on_hot_cues,
         )
 
     @server.tool(annotations=READ_ONLY)

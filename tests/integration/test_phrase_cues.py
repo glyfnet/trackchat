@@ -178,6 +178,26 @@ def test_remove_cues_by_comment(rt: Runtime, library_dir: Path) -> None:
     )
 
 
+def test_remove_memory_cues_on_hot_cues(rt: Runtime, library_dir: Path) -> None:
+    """FR-118: memory cues on a hot cue's spot go; the hot cues and others stay."""
+    tid = _phrased_track(rt)
+    plan = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="both")
+    safety.apply_plan(rt, plan.token)  # the default keeps memory cues on hot cues (D-32)
+    before = _cues(library_dir, tid)
+    hot = [c[1] for c in before if c[0] != 0]
+    on_hot = [c for c in before if c[0] == 0 and any(abs(c[1] - h) < 500 for h in hot)]
+    assert on_hot
+    with pytest.raises(PluginError):
+        plan_remove_cues(rt, track_ids=[tid], cue_type="hot", on_hot_cues=True)
+    gone = plan_remove_cues(rt, track_ids=[tid], on_hot_cues=True)
+    assert len(gone.changes[0].before) == len(on_hot)
+    assert all(line.startswith("memory cue") for line in gone.changes[0].before)
+    safety.apply_plan(rt, gone.token)
+    after = _cues(library_dir, tid)
+    assert len(after) == len(before) - len(on_hot)
+    assert [c for c in after if c[0] != 0] == [c for c in before if c[0] != 0]
+
+
 def test_sections_and_schemes(rt: Runtime, library_dir: Path) -> None:
     schemes = list_cue_colour_schemes(rt)
     assert schemes.current == "mix_zones" and len(schemes.schemes) >= 4

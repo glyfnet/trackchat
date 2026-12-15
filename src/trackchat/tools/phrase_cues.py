@@ -713,9 +713,12 @@ def plan_remove_cues(
     cue_type: RemoveType = "any",
     pads: list[str] | None = None,
     comments: list[str] | None = None,
+    on_hot_cues: bool = False,
 ) -> Plan:
     """Remove point cues and loops matching every filter given (FR-106). Tracks
-    must be named with track_ids or a query: there is no whole-library default."""
+    must be named with track_ids or a query: there is no whole-library default.
+    on_hot_cues: only memory cues within 2 beats of one of the track's hot
+    cues, at the track's BPM (FR-118)."""
     if track_ids is None and query is None:
         raise PluginError(ErrorCode.INVALID_INPUT, "give track_ids or a query")
     state = rt.load_config()
@@ -731,6 +734,8 @@ def plan_remove_cues(
         kinds = {letters[p.upper()] for p in pads}
         if cue_type == "memory":
             raise PluginError(ErrorCode.INVALID_INPUT, "pads are for hot cues")
+    if on_hot_cues and (cue_type == "hot" or pads):
+        raise PluginError(ErrorCode.INVALID_INPUT, "on_hot_cues removes memory cues only")
     want_comments = None if comments is None else {c.strip().casefold() for c in comments}
 
     def matches(c: core_cues.Cue) -> bool:
@@ -745,9 +750,23 @@ def plan_remove_cues(
         parts = {whole, *(part.strip() for part in cue_schemes.split_name(whole) if part)}
         return any(part.casefold() in want_comments for part in parts)
 
+    rows = cue_rows(lib.db(), ids)
+    hot_ms: dict[str, list[int]] = {}
+    for c in rows:
+        if c.is_hot and not c.is_loop:
+            hot_ms.setdefault(c.track_id, []).append(c.in_ms)
+
+    def on_a_hot_cue(c: core_cues.Cue) -> bool:
+        if c.is_hot or c.is_loop:
+            return False
+        t = idx.by_id.get(c.track_id)
+        bpm = t.bpm if t is not None and t.bpm else 120.0
+        gap = phrase_cues.MIN_GAP_BEATS * 60000 / bpm
+        return any(abs(c.in_ms - ms) < gap for ms in hot_ms.get(c.track_id, []))
+
     by_track: dict[str, list[core_cues.Cue]] = {}
-    for c in cue_rows(lib.db(), ids):
-        if matches(c):
+    for c in rows:
+        if matches(c) and (not on_hot_cues or on_a_hot_cue(c)):
             by_track.setdefault(c.track_id, []).append(c)
     changes = [
         Change(

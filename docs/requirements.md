@@ -131,6 +131,7 @@ validation) is enforced by the server.
 | FR-115 | S | Add memory cues a configurable number of bars (default 32 and 16) before each hot cue point of the chosen pattern, where no hot or memory cue already marks the spot. | `djmdCue` |
 | FR-116 | S | Offer a `groove_bank` hot cue pattern (A Intro, B groove, C first drop, D first breakdown, G last drop, H Outro, free pads filled with the other drops and choruses); let the user put lead-ins before every phrase change instead of only before hot cue points; and let them leave out memory cues where a hot cue is. All three saved in the cue settings. | `djmdCue` |
 | FR-117 | S | Colour a memory cue like the hot cue on the same spot, when memory cues have that colour; in the default scheme colour drops and choruses red and the 16-bar countdown point pink. | `djmdCue` |
+| FR-118 | S | Remove the memory cues that sit on one of the track's hot cues (within two beats), on the tracks the user names, after a preview. | `djmdCue` |
 | FR-85 | M | Use TrackChat from the Claude desktop app's chat: one command adds TrackChat to the desktop app's local MCP servers, and another removes it, keeping the rest of the desktop app's config and a copy of the old file. The setup check reports whether it is connected. | desktop app `claude_desktop_config.json` |
 
 ### 1.8 Test fixtures

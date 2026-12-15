@@ -4,7 +4,7 @@ description: Add colour-coded memory cues, hot cues or both from Rekordbox's phr
 argument-hint: <tracks, a playlist, or "all tracks with only one cue">
 ---
 
-# Cues from phrases (FR-103 to FR-117)
+# Cues from phrases (FR-103 to FR-118)
 
 Rekordbox's phrase analysis marks each track's Intro, Up, Down, Chorus,
 Verse, Bridge and Outro. TrackChat reads it and adds cues as **memory
@@ -134,8 +134,11 @@ Only when the user asks. `plan_remove_cues` needs `track_ids` or a
 and `comments` (exact names, for example `["Intro", "Build", "Drop",
 "Drop 2", "Breakdown", "Verse", "Chorus", "Bridge", "Outro", "32 bars
 left", "16 bars left", "32 bars before Drop"]` for the phrase cues). A name also matches the
-older shared names: "Intro end" removes "Drop / Intro end". Show
-every cue listed, ask, then `apply_plan`.
+older shared names: "Intro end" removes "Drop / Intro end".
+`on_hot_cues: true` (FR-118) removes only memory cues within two beats
+of one of the track's hot cues: use it when the user doesn't want both on
+one spot (with `memory_at_hot_cues: false` saved, new plans won't add
+them again). Show every cue listed, ask, then `apply_plan`.
 
 ## Notes
 
