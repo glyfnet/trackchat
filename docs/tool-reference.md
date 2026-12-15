@@ -5072,7 +5072,7 @@ Output:
 
 ## get_cue_settings
 
-The cue settings every chat uses (config.toml [cues]): hot cue pattern, colour scheme, memory_cues (every_phrase or sections), bars_left, sections, intro_end, lead_in_bars (memory cues that many bars before each hot cue point, or every phrase change with lead_in_to every_phrase), memory_at_hot_cues (false: no memory cue where a hot cue is).
+The cue settings every chat uses (config.toml [cues]): hot cue pattern, colour scheme, memory_cues (every_phrase or sections), bars_left, sections, intro_end, lead_in_bars (memory cues that many bars before each hot cue point, or every phrase change with lead_in_to every_phrase), memory_at_hot_cues (false: no memory cue where a hot cue is), custom_colours (the user's colours over the scheme) and colour_table, every point's colour in use, to show as it is.
 
 Returns `CueSettingsResult`.
 
@@ -5105,9 +5105,20 @@ Output:
       "title": "Colour Scheme",
       "type": "string"
     },
+    "colour_table": {
+      "title": "Colour Table",
+      "type": "string"
+    },
     "config_path": {
       "title": "Config Path",
       "type": "string"
+    },
+    "custom_colours": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Custom Colours",
+      "type": "object"
     },
     "hot_cue_pattern": {
       "title": "Hot Cue Pattern",
@@ -5159,6 +5170,8 @@ Output:
     "lead_in_bars",
     "lead_in_to",
     "memory_at_hot_cues",
+    "custom_colours",
+    "colour_table",
     "message"
   ],
   "title": "CueSettingsResult",
@@ -6160,6 +6173,7 @@ A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse, Bri
 | `lead_in_bars` | list[integer] or null |  | `null` |
 | `lead_in_to` | "hot_cues" \\| "every_phrase" or null |  | `null` |
 | `memory_at_hot_cues` | boolean or null |  | `null` |
+| `custom_colours` | object or null |  | `null` |
 
 Returns `TrackPhrases`.
 
@@ -6206,6 +6220,21 @@ Input:
       ],
       "title": "Cue Type",
       "type": "string"
+    },
+    "custom_colours": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Custom Colours"
     },
     "hot_cue_pattern": {
       "anyOf": [
@@ -7416,11 +7445,15 @@ Output:
 
 ## list_cue_colour_schemes
 
-The cue colour schemes, from well-known DJ conventions: each with its source and a Markdown table of point and colour (show the tables as they are and let the user pick one), and current, the scheme used when colour_scheme isn't given.
+The cue colour schemes, from well-known DJ conventions: each with its source, a Markdown table of point and colour, and svg, a picture of an example track's hot cues (above) and memory cues (below) in those colours (show the tables as they are and each svg as an image, and let the user pick one); current, the scheme used when colour_scheme isn't given; in_use, the scheme (colour_scheme, else the saved one) with the custom colours over it: the saved custom_colours with the given ones on top, to preview a choice before save_cue_settings. Points for custom_colours: Intro, Intro end, Verse, Build, Drop, Breakdown, Chorus, Bridge, Outro, "N bars left", "N bars before"; colours pink, red, orange, yellow, green, aqua, blue, purple, or "scheme" to go back to the scheme's colour.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `bars_left` | list[integer] or null |  | `null` |
+| `lead_in_bars` | list[integer] or null |  | `null` |
+| `colour_scheme` | string or null |  | `null` |
+| `custom_colours` | object or null |  | `null` |
+| `svg` | boolean |  | `true` |
 
 Returns `ColourSchemes`.
 
@@ -7445,6 +7478,53 @@ Input:
       ],
       "default": null,
       "title": "Bars Left"
+    },
+    "colour_scheme": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Colour Scheme"
+    },
+    "custom_colours": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Custom Colours"
+    },
+    "lead_in_bars": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lead In Bars"
+    },
+    "svg": {
+      "default": true,
+      "title": "Svg",
+      "type": "boolean"
     }
   },
   "title": "list_cue_colour_schemesArguments",
@@ -7477,6 +7557,11 @@ Output:
         },
         "source": {
           "title": "Source",
+          "type": "string"
+        },
+        "svg": {
+          "default": "",
+          "title": "Svg",
           "type": "string"
         },
         "table": {
@@ -7524,6 +7609,17 @@ Output:
     "current": {
       "title": "Current",
       "type": "string"
+    },
+    "in_use": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ColourScheme"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "schemes": {
       "items": {
@@ -11395,7 +11491,7 @@ Output:
 
 ## plan_phrase_cues
 
-Preview adding cues from Rekordbox's phrase analysis. Unset arguments come from the saved cue settings (get_cue_settings). Memory cues: memory_cues every_phrase (a cue at every phrase change) or sections (the Intro, Intro end and Outro plus the sections listed), plus bars_left bars before the end, plus lead_in_bars bars before each hot cue point of the pattern, or before every phrase change with lead_in_to every_phrase (default 32 and 16; [] for none), where no hot or memory cue is already. memory_at_hot_cues=false leaves out memory cues where a hot cue is or will be. Each cue is named for the phrase that starts there (Drop for a Chorus of a high-mood track, Chorus otherwise, Breakdown for Down, Build for Up, Verse, Bridge); a bar point on a phrase start takes the phrase's name. Hot cues: on the pads of hot_cue_pattern (list_hot_cue_patterns). Coloured by colour_scheme (list_cue_colour_schemes), or colours=false for none; uncoloured TrackChat cues get coloured too, and with recolour=true coloured ones are changed to the scheme. redo_hot_cues=true removes TrackChat-named hot cues not in the pattern and lays them out again. Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on. Show the plan, then apply_plan.
+Preview adding cues from Rekordbox's phrase analysis. Unset arguments come from the saved cue settings (get_cue_settings). Memory cues: memory_cues every_phrase (a cue at every phrase change) or sections (the Intro, Intro end and Outro plus the sections listed), plus bars_left bars before the end, plus lead_in_bars bars before each hot cue point of the pattern, or before every phrase change with lead_in_to every_phrase (default 32 and 16; [] for none), where no hot or memory cue is already. memory_at_hot_cues=false leaves out memory cues where a hot cue is or will be. custom_colours go over the scheme's colours for this plan (see list_cue_colour_schemes). Each cue is named for the phrase that starts there (Drop for a Chorus of a high-mood track, Chorus otherwise, Breakdown for Down, Build for Up, Verse, Bridge); a bar point on a phrase start takes the phrase's name. Hot cues: on the pads of hot_cue_pattern (list_hot_cue_patterns). Coloured by colour_scheme (list_cue_colour_schemes), or colours=false for none; uncoloured TrackChat cues get coloured too, and with recolour=true coloured ones are changed to the scheme. redo_hot_cues=true removes TrackChat-named hot cues not in the pattern and lays them out again. Only tracks with at most max_existing_cues cues (default 1; null: any); no tracks or query means the whole collection. A hot cue pad that holds another cue is skipped and listed in the warnings: ask the user track by track, then plan again with those track IDs in replace_hot_cues_on. Show the plan, then apply_plan.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -11416,6 +11512,7 @@ Preview adding cues from Rekordbox's phrase analysis. Unset arguments come from 
 | `lead_in_bars` | list[integer] or null |  | `null` |
 | `lead_in_to` | "hot_cues" \\| "every_phrase" or null |  | `null` |
 | `memory_at_hot_cues` | boolean or null |  | `null` |
+| `custom_colours` | object or null |  | `null` |
 
 Returns `Plan`.
 
@@ -11896,6 +11993,21 @@ Input:
       ],
       "title": "Cue Type",
       "type": "string"
+    },
+    "custom_colours": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Custom Colours"
     },
     "hot_cue_pattern": {
       "anyOf": [
@@ -17058,7 +17170,7 @@ Output:
 
 ## save_cue_settings
 
-Save the user's cue choices in config.toml [cues] so every chat uses them. Only the settings given change. It never changes the library, writes or any other setting. Call only with choices the user made or agreed to.
+Save the user's cue choices in config.toml [cues] so every chat uses them. Only the settings given change. custom_colours are merged into the saved ones (a point given as "scheme" goes back to the scheme's colour); they colour memory and hot cues alike, over any colour_scheme. bars_left and lead_in_bars turn each count on (for example [32, 16, 8]; [] for none). It never changes the library, writes or any other setting. Call only with choices the user made or agreed to.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -17071,6 +17183,7 @@ Save the user's cue choices in config.toml [cues] so every chat uses them. Only 
 | `lead_in_bars` | list[integer] or null |  | `null` |
 | `lead_in_to` | "hot_cues" \\| "every_phrase" or null |  | `null` |
 | `memory_at_hot_cues` | boolean or null |  | `null` |
+| `custom_colours` | object or null |  | `null` |
 
 Returns `CueSettingsResult`.
 
@@ -17107,6 +17220,21 @@ Input:
       ],
       "default": null,
       "title": "Colour Scheme"
+    },
+    "custom_colours": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Custom Colours"
     },
     "hot_cue_pattern": {
       "anyOf": [
@@ -17237,9 +17365,20 @@ Output:
       "title": "Colour Scheme",
       "type": "string"
     },
+    "colour_table": {
+      "title": "Colour Table",
+      "type": "string"
+    },
     "config_path": {
       "title": "Config Path",
       "type": "string"
+    },
+    "custom_colours": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Custom Colours",
+      "type": "object"
     },
     "hot_cue_pattern": {
       "title": "Hot Cue Pattern",
@@ -17291,6 +17430,8 @@ Output:
     "lead_in_bars",
     "lead_in_to",
     "memory_at_hot_cues",
+    "custom_colours",
+    "colour_table",
     "message"
   ],
   "title": "CueSettingsResult",

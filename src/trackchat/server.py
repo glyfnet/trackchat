@@ -596,6 +596,7 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         lead_in_bars: list[int] | None = None,
         lead_in_to: LeadInTo | None = None,
         memory_at_hot_cues: bool | None = None,
+        custom_colours: dict[str, str] | None = None,
     ) -> TrackPhrases:
         """A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse,
         Bridge, Outro, with start time and length in bars), its cues, the cues
@@ -615,15 +616,37 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             lead_in_bars,
             lead_in_to,
             memory_at_hot_cues,
+            custom_colours,
         )
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
-    async def list_cue_colour_schemes(bars_left: list[int] | None = None) -> ColourSchemes:
-        """The cue colour schemes, from well-known DJ conventions: each with its source
-        and a Markdown table of point and colour (show the tables as they are and let the
-        user pick one), and current, the scheme used when colour_scheme isn't given."""
-        return await rt.run(phrase_cues.list_cue_colour_schemes, rt, bars_left)
+    async def list_cue_colour_schemes(
+        bars_left: list[int] | None = None,
+        lead_in_bars: list[int] | None = None,
+        colour_scheme: str | None = None,
+        custom_colours: dict[str, str] | None = None,
+        svg: bool = True,
+    ) -> ColourSchemes:
+        """The cue colour schemes, from well-known DJ conventions: each with its source,
+        a Markdown table of point and colour, and svg, a picture of an example track's
+        hot cues (above) and memory cues (below) in those colours (show the tables as they
+        are and each svg as an image, and let the user pick one); current, the scheme
+        used when colour_scheme isn't given; in_use, the scheme (colour_scheme, else the
+        saved one) with the custom colours over it: the saved custom_colours with the
+        given ones on top, to preview a choice before save_cue_settings. Points for
+        custom_colours: Intro, Intro end, Verse, Build, Drop, Breakdown, Chorus, Bridge,
+        Outro, "N bars left", "N bars before"; colours pink, red, orange, yellow, green,
+        aqua, blue, purple, or "scheme" to go back to the scheme's colour."""
+        return await rt.run(
+            phrase_cues.list_cue_colour_schemes,
+            rt,
+            bars_left,
+            lead_in_bars,
+            colour_scheme,
+            custom_colours,
+            svg,
+        )
 
     @server.tool(annotations=READ_ONLY)
     @tool_boundary
@@ -641,7 +664,8 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         scheme, memory_cues (every_phrase or sections), bars_left, sections, intro_end,
         lead_in_bars (memory cues that many bars before each hot cue point, or every
         phrase change with lead_in_to every_phrase), memory_at_hot_cues (false: no memory
-        cue where a hot cue is)."""
+        cue where a hot cue is), custom_colours (the user's colours over the scheme) and
+        colour_table, every point's colour in use, to show as it is."""
         return await rt.run(phrase_cues.get_cue_settings, rt)
 
     @server.tool(annotations=CONFIG)
@@ -656,10 +680,14 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         lead_in_bars: list[int] | None = None,
         lead_in_to: LeadInTo | None = None,
         memory_at_hot_cues: bool | None = None,
+        custom_colours: dict[str, str] | None = None,
     ) -> CueSettingsResult:
         """Save the user's cue choices in config.toml [cues] so every chat uses them. Only
-        the settings given change. It never changes the library, writes or any other
-        setting. Call only with choices the user made or agreed to."""
+        the settings given change. custom_colours are merged into the saved ones (a point
+        given as "scheme" goes back to the scheme's colour); they colour memory and hot
+        cues alike, over any colour_scheme. bars_left and lead_in_bars turn each count on
+        (for example [32, 16, 8]; [] for none). It never changes the library, writes or
+        any other setting. Call only with choices the user made or agreed to."""
         return await rt.run(
             phrase_cues.save_cue_settings,
             rt,
@@ -672,6 +700,7 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             lead_in_bars,
             lead_in_to,
             memory_at_hot_cues,
+            custom_colours,
         )
 
     @server.tool(annotations=READ_ONLY)
@@ -694,6 +723,7 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         lead_in_bars: list[int] | None = None,
         lead_in_to: LeadInTo | None = None,
         memory_at_hot_cues: bool | None = None,
+        custom_colours: dict[str, str] | None = None,
     ) -> Plan:
         """Preview adding cues from Rekordbox's phrase analysis. Unset arguments come
         from the saved cue settings (get_cue_settings). Memory cues: memory_cues
@@ -702,7 +732,8 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         lead_in_bars bars before each hot cue point of the pattern, or before every
         phrase change with lead_in_to every_phrase (default 32 and 16; [] for none),
         where no hot or memory cue is already. memory_at_hot_cues=false leaves out memory
-        cues where a hot cue is or will be. Each cue is
+        cues where a hot cue is or will be. custom_colours go over the scheme's colours
+        for this plan (see list_cue_colour_schemes). Each cue is
         named for the phrase that starts there (Drop for a Chorus of a high-mood track,
         Chorus otherwise, Breakdown for Down, Build for Up, Verse, Bridge); a bar point on
         a phrase start takes the phrase's name. Hot cues: on the pads of hot_cue_pattern
@@ -734,6 +765,7 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             lead_in_bars,
             lead_in_to,
             memory_at_hot_cues,
+            custom_colours,
         )
 
     @server.tool(annotations=READ_ONLY)

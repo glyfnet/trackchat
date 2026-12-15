@@ -10,12 +10,18 @@ end, Outro, N bars left) and the sections (Build, Drop, Breakdown, Chorus).
 For the countdown it gives three colours: the nearest to the end, the next,
 and any earlier ones. Colours are the eight Rekordbox shares between memory
 and hot cues (pink, red, orange, yellow, green, aqua, blue, purple).
+
+The user's own colours (`[cues] custom_colours`, FR-119, D-45) go over the
+chosen scheme: a colour per point name, per "N bars left" point and per
+"N bars before" lead-in, the same for memory and hot cues.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+import dataclasses
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 
 COLOURS = ("pink", "red", "orange", "yellow", "green", "aqua", "blue", "purple")
 #: The scheme used when the user hasn't picked one (D-36's colours).
@@ -44,18 +50,73 @@ class Scheme:
     source: str
     colours: dict[str, str]  # point name (ROLES) -> colour
     countdown: tuple[str, str, str]  # nearest the end, the next, earlier ones
+    #: "16 bars left" or "16 bars before" -> colour, over the countdown (FR-119).
+    counts: dict[str, str] = field(default_factory=dict)
+    custom: dict[str, str] = field(default_factory=dict)  # the user's colours
 
-    def rows(self, bars_left: Sequence[int]) -> list[tuple[str, str]]:
-        """(point, colour) in track order, with the countdown for `bars_left`."""
+    def rows(self, bars_left: Sequence[int], lead_in: Sequence[int] = ()) -> list[tuple[str, str]]:
+        """(point, colour) in track order, with the countdown for `bars_left` and
+        the lead-ins for `lead_in`. The point names are custom_colours keys."""
         out = [(r, self.colours[r]) for r in ROLES if r != "Outro"]
         out.append(("Outro", self.colours["Outro"]))
         for bars in sorted(set(bars_left), reverse=True):
-            out.append((bars_left_name(bars), self.countdown_colour(bars, bars_left)))
+            out.append((bars_left_name(bars), self.left_colour(bars, bars_left)))
+        for bars in sorted(set(lead_in), reverse=True):
+            out.append((f"{bars} bars before", self.before_colour(bars, lead_in)))
         return out
 
     def countdown_colour(self, bars: int, bars_left: Sequence[int]) -> str:
         order = sorted(set(bars_left) | {bars})  # nearest the end first
         return self.countdown[min(order.index(bars), 2)]
+
+    def left_colour(self, bars: int, bars_left: Sequence[int]) -> str:
+        return self.counts.get(bars_left_name(bars)) or self.countdown_colour(bars, bars_left)
+
+    def before_colour(self, bars: int, lead_in: Sequence[int]) -> str:
+        return self.counts.get(f"{bars} bars before") or self.countdown_colour(bars, lead_in)
+
+    def with_custom(self, custom: Mapping[str, str]) -> Scheme:
+        """This scheme with the user's colours over it (`check_custom`'d)."""
+        if not custom:
+            return self
+        return dataclasses.replace(
+            self,
+            title=f"{self.title}, with your colours",
+            colours={**self.colours, **{k: v for k, v in custom.items() if k in ROLES}},
+            counts={**self.counts, **{k: v for k, v in custom.items() if k not in ROLES}},
+            custom=dict(custom),
+        )
+
+
+_COUNT = re.compile(r"^\s*(\d+)\s+bars?\s+(left|before)\s*$", re.IGNORECASE)
+
+
+def custom_key(key: str) -> str | None:
+    """A custom_colours key in its own spelling: a point name ("Build"),
+    "16 bars left" or "16 bars before"; None if it is none of those."""
+    by_case = {r.casefold(): r for r in ROLES}
+    if key.strip().casefold() in by_case:
+        return by_case[key.strip().casefold()]
+    m = _COUNT.match(key)
+    if m and 1 <= int(m.group(1)) <= 128:
+        return f"{int(m.group(1))} bars {m.group(2).lower()}"
+    return None
+
+
+def check_custom(custom: Mapping[str, str]) -> dict[str, str]:
+    """custom_colours in canonical spelling. ValueError names a bad key or colour."""
+    out: dict[str, str] = {}
+    for key, colour in custom.items():
+        canon = custom_key(key)
+        if canon is None:
+            raise ValueError(
+                f"no cue point {key!r}; the points are {', '.join(ROLES)}, "
+                "'N bars left' and 'N bars before' (N 1 to 128)"
+            )
+        if colour.strip().lower() not in COLOURS:
+            raise ValueError(f"no colour {colour!r}; the colours are {', '.join(COLOURS)}")
+        out[canon] = colour.strip().lower()
+    return out
 
 
 SCHEMES: dict[str, Scheme] = {
@@ -207,18 +268,18 @@ def colour_for(
         return colour_for(first if hot else second, bars_left, scheme)
     before = parse_bars_before(comment)
     if before is not None:  # a lead-in counts down to its hot cue like the end
-        return scheme.countdown_colour(before[0], lead_in)
+        return scheme.before_colour(before[0], lead_in)
     role = role_of(comment)
     if role is not None:
         return scheme.colours[role]
     bars = parse_bars_left(comment)
     if bars is not None:
-        return scheme.countdown_colour(bars, bars_left)
+        return scheme.left_colour(bars, bars_left)
     return None
 
 
-def table(scheme: Scheme, bars_left: Sequence[int]) -> str:
+def table(scheme: Scheme, bars_left: Sequence[int], lead_in: Sequence[int] = ()) -> str:
     """A Markdown table of the scheme, for the user to choose from."""
     lines = ["| Point | Colour |", "| --- | --- |"]
-    lines += [f"| {point} | {colour} |" for point, colour in scheme.rows(bars_left)]
+    lines += [f"| {point} | {colour} |" for point, colour in scheme.rows(bars_left, lead_in)]
     return "\n".join(lines)

@@ -45,6 +45,9 @@ class CueSettings(BaseModel):
     lead_in_to: LeadInTo = "hot_cues"
     #: False: no memory cue where a hot cue is or will be (FR-116).
     memory_at_hot_cues: bool = True
+    #: The user's colours over the scheme: point, "N bars left" or "N bars
+    #: before" -> colour, for memory and hot cues alike (FR-119, D-45).
+    custom_colours: dict[str, str] = Field(default_factory=dict)
     #: For memory_cues "sections".
     sections: list[str] = Field(default=["build", "drop", "breakdown", "chorus"])
     intro_end: bool = True
@@ -159,6 +162,14 @@ def _toml_value(value: object) -> str:
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     if isinstance(value, list):
         return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    if isinstance(value, dict):  # an inline table, keys quoted
+        return (
+            "{ "
+            + ", ".join(f"{_toml_value(k)} = {_toml_value(v)}" for k, v in value.items())
+            + " }"
+            if value
+            else "{}"
+        )
     raise TypeError(f"no TOML for {value!r}")
 
 
@@ -168,7 +179,8 @@ def _without_cues_table(text: str) -> str:
     for line in text.splitlines(keepends=True):
         m = _TABLE.match(line)
         if m:
-            skipping = m.group(1).strip() == "cues"
+            name = m.group(1).strip()
+            skipping = name == "cues" or name.startswith("cues.")
         if not skipping:
             out.append(line)
     return "".join(out).rstrip("\n") + ("\n" if out else "")
