@@ -13729,7 +13729,7 @@ Output:
 
 ## plan_remove_cues
 
-Preview deleting cues from the given tracks (track_ids or query; required). Every filter given must match: cue_type hot, memory or any; pads (hot cue letters A to H); comments (exact, any case: for example the phrase cue names). Only after the user asks for it; show the cues listed, then apply_plan.
+Preview deleting cues from the given tracks (track_ids or query; required). Every filter given must match: cue_type hot, memory or any; pads (hot cue letters A to H); comments (exact, any case: for example the phrase cue names); on_hot_cues (only memory cues within two beats of one of the track's hot cues). Only after the user asks for it; show the cues listed, then apply_plan.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -13738,6 +13738,7 @@ Preview deleting cues from the given tracks (track_ids or query; required). Ever
 | `cue_type` | "hot" \\| "memory" \\| "any" |  | `"any"` |
 | `pads` | list[string] or null |  | `null` |
 | `comments` | list[string] or null |  | `null` |
+| `on_hot_cues` | boolean |  | `false` |
 
 Returns `Plan`.
 
@@ -14201,6 +14202,11 @@ Input:
       ],
       "title": "Cue Type",
       "type": "string"
+    },
+    "on_hot_cues": {
+      "default": false,
+      "title": "On Hot Cues",
+      "type": "boolean"
     },
     "pads": {
       "anyOf": [

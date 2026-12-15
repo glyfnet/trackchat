@@ -683,7 +683,7 @@ the only one that writes the Rekordbox library.
 | --- | --- | --- | --- |
 | `get_phrases` (R) | FR-103 | `{track_id, bars_left?, intro_end=true, cue_type="memory", sections?, colour_scheme?}` | Phrases (name, beat, time, bars), cues, `would_add` (with pad and colour) and `pads_taken`. |
 | `plan_phrase_cues` (P) | FR-104, FR-105, FR-107, FR-108 | `{track_ids?, query?, max_existing_cues=1, bars_left=[32,16], intro_end=true, cue_type="memory"\|"hot"\|"both", colours=true, replace_hot_cues_on?: [track_id], sections=["build","drop","breakdown","chorus"] ([] for none), colour_scheme?, recolour=false, redo_hot_cues=false}` | No tracks or query: the whole collection. Tracks with more cues than `max_existing_cues` (null: no limit; not applied to `replace_hot_cues_on` tracks) skip as `has_cues`; others as `not_analysed`, `no_beat_grid`, `no_phrases`, `unreadable_analysis`, `no_change` or `hot_cue_pads_taken` (listed in a warning with each pad's cue; with `both`, the memory cues still go ahead). One commit: removals, recolours, then adds. Kind `cues`. |
-| `plan_remove_cues` (P) | FR-106 | `{track_ids?, query?, cue_type="any"\|"hot"\|"memory", pads?: [A-H], comments?: [text]}` | One of `track_ids` or `query` is required. Every filter given must match; comments compare case-insensitively. Kind `cues`. |
+| `plan_remove_cues` (P) | FR-106 | `{track_ids?, query?, cue_type="any"\|"hot"\|"memory", pads?: [A-H], comments?: [text], on_hot_cues=false}` | One of `track_ids` or `query` is required. Every filter given must match; comments compare case-insensitively. `on_hot_cues` (FR-118): only memory point cues within 2 beats, at the track's BPM (120 if unknown), of one of the track's hot point cues; not with `cue_type` hot or `pads`. Kind `cues`. |
 | `list_cue_colour_schemes` (R) | FR-107 | `{bars_left?}` | Each scheme's name, title, description, source, rows (point, colour) and `table` (Markdown), and `current` (config `cue_colour_scheme`). An unknown `colour_scheme` elsewhere is `INVALID_INPUT` naming the schemes. |
 | `list_hot_cue_patterns` (R) | FR-112 | `{}` | Each pattern's name, title, description, source and `table` (Markdown), and `current`. |
 | `get_cue_settings` (R) | FR-113 | `{}` | The `[cues]` settings in effect and the config path. |
@@ -1097,7 +1097,7 @@ skill being followed (requirements §1.7).
 | `usb` (FR-88, FR-89, FR-80) | `/trackchat:usb <what goes on the stick>` | Agree the playlists, a folder for the stick, the players and the stick's size; build the folder with playlist plans (smart playlists for searches); run `check_usb_ready`; offer fixes; `compare_usb` with a plugged-in stick; then tell the user to sync the stick from Rekordbox (7.3+ keeps both libraries in step; CDJ-3000X needs OneLibrary, 7.2.11+). Never writes to the stick (D-29). |
 | `new-music` (FR-94, FR-90–93) | `/trackchat:new-music <zip or "from Apple Music">` | Find the stage name (the one tag in My Tag section "Imported by", or ask); from a zip: `inspect_zip`, `extract_zip`, optionally `add_to_apple_music`; or `compare_apple_music`; then `plan_import` with `my_tags` and apply after confirmation. Imports Music's copy of each file. |
 | `shop` (FR-99–102) | `/trackchat:shop <"upgrades", "artists" or a downloads folder>` | Upgrade list (`find_upgrades`) or artists to follow (`rank_artists`) with search phrases for the store; after downloading, `match_downloads`, then `plan_upgrade_files` for upgrades and `plan_import` for new tracks, each applied after confirmation. Never searches or downloads from a store (D-34). |
-| `cues` (FR-103–115) | `/trackchat:cues <tracks or playlist>` | Show the colour schemes as tables and let the user pick (`list_cue_colour_schemes`), agree cue type, sections and tracks, optionally show one with `get_phrases`, `plan_phrase_cues`, go through taken pads track by track and re-plan with `replace_hot_cues_on`, apply after confirmation; `plan_remove_cues` only when asked. |
+| `cues` (FR-103–118) | `/trackchat:cues <tracks or playlist>` | Show the colour schemes as tables and let the user pick (`list_cue_colour_schemes`), agree cue type, sections and tracks, optionally show one with `get_phrases`, `plan_phrase_cues`, go through taken pads track by track and re-plan with `replace_hot_cues_on`, apply after confirmation; `plan_remove_cues` only when asked. |
 | `tracklist` (FR-67, FR-82) | `/trackchat:tracklist <paste>` | Call `match_tracklist` with the pasted lines, give counts, confirm `maybe` matches with the user, list missing lines as a shopping list, and offer a playlist `create` of owned and confirmed tracks. |
 | `setup` (NFR-09, FR-01, FR-03, FR-85) | `/trackchat:setup` | If TrackChat's tools are missing, list the prerequisites (uv, Rekordbox, optional FFmpeg) and give the user `uv tool install`, `trackchat doctor` and `trackchat desktop install` to run, then a restart; otherwise call `get_library_status`. Explain each status line and say how to turn writes on without doing it (D-27). |
 
@@ -1294,6 +1294,7 @@ Every task ends with `make check` passing.
 | T41 | Approval window for every write: `dialogs.py` (shared with `enable_writes`), `safety/approval.py`, `apply_plan` step 5a; skills and instructions | FR-109, D-38 |
 | T42 | Hot cues only at jump points on a fixed pad layout, builds by default, `redo_hot_cues` | FR-110, D-39 |
 | T43 | Shared names where a section starts on the Intro end or a countdown point | FR-111, D-40 |
+| T46 | `plan_remove_cues` `on_hot_cues` | FR-118 |
 | T45 | `groove_bank` pattern, `lead_in_to`, `memory_at_hot_cues`; memory cues coloured like the hot cue on their spot, `mix_zones` drops red | FR-116, FR-117, D-43, D-44 |
 | T44 | Hot cue patterns (`list_hot_cue_patterns`), phrase-first names, memory cues at every phrase change, `[cues]` settings (`get_cue_settings`, `save_cue_settings`), lead-in memory cues | FR-112–115, D-41, D-42 |
 
@@ -1359,6 +1360,7 @@ Q-11 (D-23), Q-12 (D-14), Q-13 (D-20). The sources are in the survey.
 | FR-112–115 | D-41, D-42, §5, §8.7, §9.18, `cues` skill, T44 |
 | FR-116 | D-43, §5, §9.18, `cues` skill, T45 |
 | FR-117 | D-44, §9.18, `cues` skill, T45 |
+| FR-118 | §8.7, `cues` skill, T46 |
 | NFR-10 | §6.2 |
 | NFR-11 | §5 `debug_log`, §10.4 |
 | NFR-12 | D-11, D-26 (`uv tool install` keeps the package outside the plugin) |
