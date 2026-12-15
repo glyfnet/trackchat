@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from trackchat.core.cue_schemes import SCHEMES, colour_for, role_of
+from trackchat.core.cue_schemes import SCHEMES, check_custom, colour_for, custom_key, role_of
 from trackchat.core.cue_schemes import table as scheme_table
 from trackchat.core.hot_cue_patterns import PATTERNS, layout, table
 from trackchat.core.phrase_cues import (
@@ -393,3 +393,28 @@ def test_lead_ins_before_hot_cue_points() -> None:
         ("16 bars before Drop 3", "pink"),
     ]
     assert lead_ins(MS, targets, [], [], starts) == []
+
+
+def test_custom_colours_over_a_scheme() -> None:
+    """FR-119: one map for memory and hot cues; counts apart from lead-ins."""
+    assert custom_key(" drop ") == "Drop" and custom_key("8 Bar Left") == "8 bars left"
+    assert custom_key("16 bars before") == "16 bars before" and custom_key("Solo") is None
+    with pytest.raises(ValueError):
+        check_custom({"Build": "teal"})
+    mix = SCHEMES["mix_zones"]
+    assert mix.with_custom({}) is mix
+    mine = mix.with_custom(check_custom({"build": "orange", "16 bars before": "yellow"}))
+    for hot in (False, True):
+        assert colour_for("Build 2", [32, 16], mine, hot=hot) == "orange"
+    assert colour_for("16 bars before Drop", [32, 16], mine) == "yellow"
+    assert colour_for("16 bars left", [32, 16], mine) == "pink"  # not split before
+    assert colour_for("16 bars left", [32, 16], mix) == colour_for(
+        "16 bars before Drop", [32, 16], mix
+    )
+    eight = mix.with_custom({"8 bars left": "aqua"})
+    assert [colour_for(f"{n} bars left", [32, 16, 8], eight) for n in (32, 16, 8)] == [
+        "yellow",
+        "orange",
+        "aqua",
+    ]
+    assert ("16 bars before", "yellow") in mine.rows([32, 16], [16])

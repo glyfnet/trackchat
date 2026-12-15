@@ -56,6 +56,7 @@ class ColourScheme(BaseModel):
     source: str  # where the convention comes from
     rows: list[SchemeRow]
     table: str  # the rows as a Markdown table, to show the user as it is
+    svg: str = ""  # an example track with its cues in these colours (FR-120)
 
 
 class ColourSchemes(BaseModel):
@@ -64,6 +65,8 @@ class ColourSchemes(BaseModel):
     #: Used when colour_scheme isn't given (config cue_colour_scheme).
     current: str
     schemes: list[ColourScheme]
+    #: The colours in use: the current (or given) scheme with the custom colours.
+    in_use: ColourScheme | None = None
 
 
 class HotCuePatternInfo(BaseModel):
@@ -96,4 +99,6 @@ class CueSettingsResult(BaseModel):
     lead_in_bars: list[int]  # memory cues this many bars before ...
     lead_in_to: str  # ... each hot cue point (hot_cues) or every phrase change
     memory_at_hot_cues: bool  # false: no memory cue where a hot cue is
+    custom_colours: dict[str, str]  # the user's colours over the scheme
+    colour_table: str  # the colours in use, as a Markdown table
     message: str

@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 from trackchat import config
 from trackchat.config import ConfigState, CueSettings, LeadInTo, MemoryCues
-from trackchat.core import cue_schemes, hot_cue_patterns, phrase_cues
+from trackchat.core import cue_schemes, cue_svg, hot_cue_patterns, phrase_cues
 from trackchat.core import cues as core_cues
 from trackchat.core.phrase_cues import PAD_LETTERS, NewCue, PhraseMark
 from trackchat.core.track import IndexedTrack
@@ -120,6 +120,32 @@ class CuePrefs:
         return list(phrase_cues.SECTIONS) if self.memory_cues == "every_phrase" else self.sections
 
 
+#: A custom_colours value that drops the key, back to the scheme's colour.
+SCHEME_COLOUR = "scheme"
+
+
+def _custom(saved: dict[str, str], given: dict[str, str] | None) -> dict[str, str]:
+    """The saved custom colours with the given ones over them; a key given as
+    "scheme" goes back to the scheme's colour (FR-119)."""
+    try:
+        out = cue_schemes.check_custom(saved)
+    except ValueError as exc:
+        raise PluginError(
+            ErrorCode.INVALID_INPUT, f"config.toml [cues] custom_colours: {exc}"
+        ) from exc
+    given = given or {}
+    try:
+        dropped = cue_schemes.check_custom(
+            {k: "pink" for k, v in given.items() if v.strip().lower() == SCHEME_COLOUR}
+        )
+        out |= cue_schemes.check_custom(
+            {k: v for k, v in given.items() if v.strip().lower() != SCHEME_COLOUR}
+        )
+    except ValueError as exc:
+        raise PluginError(ErrorCode.INVALID_INPUT, str(exc)) from exc
+    return {k: v for k, v in out.items() if k not in dropped}
+
+
 def _prefs(
     state: ConfigState,
     *,
@@ -132,6 +158,7 @@ def _prefs(
     lead_in_bars: Sequence[int] | None = None,
     lead_in_to: LeadInTo | None = None,
     memory_at_hot_cues: bool | None = None,
+    custom_colours: dict[str, str] | None = None,
 ) -> CuePrefs:
     saved = state.config.cues
     wanted = list(saved.sections if sections is None else sections)
@@ -141,9 +168,10 @@ def _prefs(
             ErrorCode.INVALID_INPUT,
             f"no section {unknown[0]!r}; the sections are {', '.join(phrase_cues.SECTIONS)}",
         )
+    custom = _custom(saved.custom_colours, custom_colours)
     return CuePrefs(
         pattern=_pattern(state, hot_cue_pattern),
-        scheme=_scheme(state, colour_scheme),
+        scheme=_scheme(state, colour_scheme).with_custom(custom),
         memory_cues=memory_cues or saved.memory_cues,
         bars=_check_bars(saved.bars_left if bars_left is None else bars_left),
         sections=wanted,
@@ -176,7 +204,12 @@ def _trackchat_name(comment: str) -> bool:
 
 
 def _target_colour(
-    comment: str, bars: Sequence[int], scheme: cue_schemes.Scheme, *, hot: bool = False
+    comment: str,
+    bars: Sequence[int],
+    scheme: cue_schemes.Scheme,
+    *,
+    hot: bool = False,
+    lead_in: Sequence[int] = cue_schemes.DEFAULT_LEAD_IN,
 ) -> str | None:
     """The scheme's colour for an existing cue TrackChat named, or None."""
     own = cue_schemes.parse_bars_left(comment)
@@ -186,7 +219,7 @@ def _target_colour(
         [*bars, *([own] if own else [])],
         scheme,
         hot=hot,
-        lead_in=sorted({*cue_schemes.DEFAULT_LEAD_IN, *([before[0]] if before else [])}),
+        lead_in=sorted({*lead_in, *([before[0]] if before else [])}),
     )
 
 
@@ -309,7 +342,7 @@ def _track_cues(
         def target(c: core_cues.Cue) -> str | None:
             if c.coloured and not recolour:
                 return None
-            return _target_colour(c.comment, bars, scheme, hot=c.is_hot)
+            return _target_colour(c.comment, bars, scheme, hot=c.is_hot, lead_in=prefs.lead_in)
 
         # FR-117: a memory cue on a hot cue's spot takes the hot cue's colour,
         # when it is one memory cues have.
@@ -359,6 +392,7 @@ def get_phrases(
     lead_in_bars: list[int] | None = None,
     lead_in_to: LeadInTo | None = None,
     memory_at_hot_cues: bool | None = None,
+    custom_colours: dict[str, str] | None = None,
 ) -> TrackPhrases:
     state = rt.load_config()
     prefs = _prefs(
@@ -372,6 +406,7 @@ def get_phrases(
         lead_in_bars=lead_in_bars,
         lead_in_to=lead_in_to,
         memory_at_hot_cues=memory_at_hot_cues,
+        custom_colours=custom_colours,
     )
     lib = rt.library(state)
     idx = lib.index()
@@ -461,6 +496,7 @@ def plan_phrase_cues(
     lead_in_bars: list[int] | None = None,
     lead_in_to: LeadInTo | None = None,
     memory_at_hot_cues: bool | None = None,
+    custom_colours: dict[str, str] | None = None,
 ) -> Plan:
     """Cues at the intro, the end of the intro, the outro, N bars before the
     end and the start of each drop, breakdown or chorus, from Rekordbox's
@@ -477,6 +513,7 @@ def plan_phrase_cues(
         lead_in_bars=lead_in_bars,
         lead_in_to=lead_in_to,
         memory_at_hot_cues=memory_at_hot_cues,
+        custom_colours=custom_colours,
     )
     scheme, bars = prefs.scheme, prefs.bars
     if recolour and not colours:
@@ -804,24 +841,73 @@ def plan_remove_cues(
     )
 
 
-def list_cue_colour_schemes(rt: Runtime, bars_left: list[int] | None = None) -> ColourSchemes:
-    """The colour schemes, each as a table, for the user to pick one (FR-107)."""
+#: The example track the scheme pictures use (FR-120): (bar, Rekordbox phrase).
+EXAMPLE_PHRASES = (
+    (0, "Intro"),
+    (24, "Up"),
+    (32, "Chorus"),
+    (64, "Down"),
+    (80, "Up"),
+    (88, "Chorus"),
+    (120, "Outro"),
+)
+EXAMPLE_BARS = 136
+
+
+def _example_svg(prefs: CuePrefs) -> str:
+    """The example track with the cues prefs would add, coloured, as SVG."""
+    beats = [anlz.Beat(i % 4 + 1, 128.0, i * 469) for i in range(EXAMPLE_BARS * 4 + 1)]
+    phrases = tuple(anlz.Phrase(bar * 4 + 1, 1, name) for bar, name in EXAMPLE_PHRASES)
+    a = anlz.Analysis(beats, anlz.Structure("high", EXAMPLE_BARS * 4 + 1, phrases))
+    tc = _track_cues(a, [], cue_type="both", prefs=prefs)
+    starts = sorted(phrase_cues.phrase_starts(_marks(a), "high").items())
+    ends = [b for b, _ in starts[1:]] + [EXAMPLE_BARS * 4 + 1]
+    return cue_svg.render(
+        f"{prefs.scheme.title}: an example track (colours approximate)",
+        EXAMPLE_BARS * 4 + 1,
+        [(b, end, name) for (b, name), end in zip(starts, ends, strict=True)],
+        [(c.beat, c.comment, c.colour) for k, c in tc.add if k == 0],
+        [(PAD_LETTERS.get(k, "?"), c.beat, c.comment, c.colour) for k, c in tc.add if k > 0],
+        prefs.scheme.rows(prefs.bars, prefs.lead_in),
+    )
+
+
+def _scheme_info(s: cue_schemes.Scheme, prefs: CuePrefs, svg: bool) -> ColourScheme:
+    return ColourScheme(
+        name=s.name,
+        title=s.title,
+        description=s.description,
+        source=s.source,
+        rows=[SchemeRow(point=pt, colour=c) for pt, c in s.rows(prefs.bars, prefs.lead_in)],
+        table=cue_schemes.table(s, prefs.bars, prefs.lead_in),
+        svg=_example_svg(dataclasses.replace(prefs, scheme=s)) if svg else "",
+    )
+
+
+def list_cue_colour_schemes(
+    rt: Runtime,
+    bars_left: list[int] | None = None,
+    lead_in_bars: list[int] | None = None,
+    colour_scheme: str | None = None,
+    custom_colours: dict[str, str] | None = None,
+    svg: bool = True,
+) -> ColourSchemes:
+    """The colour schemes, each as a table and an example picture, for the user
+    to pick one (FR-107, FR-120), and in_use: the chosen (or saved) scheme with
+    the custom colours (saved, with the given ones over them) (FR-119)."""
     state = rt.load_config()
-    bars = _check_bars(bars_left or state.config.cues.bars_left)
+    prefs = _prefs(
+        state,
+        colour_scheme=colour_scheme,
+        bars_left=bars_left,
+        lead_in_bars=lead_in_bars,
+        custom_colours=custom_colours,
+    )
     current = state.config.cues.colour_scheme or state.config.cue_colour_scheme
     return ColourSchemes(
         current=current if current in cue_schemes.SCHEMES else cue_schemes.DEFAULT_SCHEME,
-        schemes=[
-            ColourScheme(
-                name=s.name,
-                title=s.title,
-                description=s.description,
-                source=s.source,
-                rows=[SchemeRow(point=pt, colour=c) for pt, c in s.rows(bars)],
-                table=cue_schemes.table(s, bars),
-            )
-            for s in cue_schemes.SCHEMES.values()
-        ],
+        schemes=[_scheme_info(s, prefs, svg) for s in cue_schemes.SCHEMES.values()],
+        in_use=_scheme_info(prefs.scheme, prefs, svg),
     )
 
 
@@ -848,6 +934,11 @@ def list_hot_cue_patterns(rt: Runtime) -> HotCuePatterns:
 
 def _settings_result(state: ConfigState, message: str) -> CueSettingsResult:
     c = state.config.cues
+    try:
+        prefs = _prefs(state)
+        colour_table = cue_schemes.table(prefs.scheme, prefs.bars, prefs.lead_in)
+    except PluginError as exc:  # a bad name in config.toml: still show the rest
+        colour_table = f"(no table: {exc})"
     return CueSettingsResult(
         config_path=str(state.path),
         hot_cue_pattern=c.hot_cue_pattern or hot_cue_patterns.DEFAULT_PATTERN,
@@ -859,6 +950,8 @@ def _settings_result(state: ConfigState, message: str) -> CueSettingsResult:
         lead_in_bars=list(c.lead_in_bars),
         lead_in_to=c.lead_in_to,
         memory_at_hot_cues=c.memory_at_hot_cues,
+        custom_colours=dict(c.custom_colours),
+        colour_table=colour_table,
         message=message,
     )
 
@@ -880,6 +973,7 @@ def save_cue_settings(
     lead_in_bars: list[int] | None = None,
     lead_in_to: LeadInTo | None = None,
     memory_at_hot_cues: bool | None = None,
+    custom_colours: dict[str, str] | None = None,
 ) -> CueSettingsResult:
     """Save cue settings in config.toml's [cues] for every chat (FR-113, D-41).
     Only the settings given change. Never the library, writes or other settings."""
@@ -900,6 +994,7 @@ def save_cue_settings(
         lead_in_bars=lead_in_bars,
         lead_in_to=lead_in_to,
         memory_at_hot_cues=memory_at_hot_cues,
+        custom_colours=custom_colours,
     )
     old = state.config.cues
     new = CueSettings(
@@ -912,6 +1007,7 @@ def save_cue_settings(
         lead_in_bars=prefs.lead_in,
         lead_in_to=prefs.lead_in_to,
         memory_at_hot_cues=prefs.memory_at_hot_cues,
+        custom_colours=prefs.scheme.custom,
     )
     try:
         saved = config.save_cue_settings(rt.data_dir, new)

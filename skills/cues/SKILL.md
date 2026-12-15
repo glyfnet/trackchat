@@ -4,7 +4,7 @@ description: Add colour-coded memory cues, hot cues or both from Rekordbox's phr
 argument-hint: <tracks, a playlist, or "all tracks with only one cue">
 ---
 
-# Cues from phrases (FR-103 to FR-118)
+# Cues from phrases (FR-103 to FR-119)
 
 Rekordbox's phrase analysis marks each track's Intro, Up, Down, Chorus,
 Verse, Bridge and Outro. TrackChat reads it and adds cues as **memory
@@ -52,9 +52,9 @@ an earlier layout are moved only with `redo_hot_cues: true`: it removes
 hot cues with TrackChat's names that aren't in the pattern, keeps the
 user's own named cues, and lists each removal as a `-` line.
 
-**Saved settings (FR-113):** the pattern, colour scheme, memory cue
-coverage, bar points, sections, intro end, lead-ins and memory cues on
-hot cues are kept in TrackChat's
+**Saved settings (FR-113):** the pattern, colour scheme, the user's own
+colours (`custom_colours`, FR-119), memory cue coverage, bar points,
+sections, intro end, lead-ins and memory cues on hot cues are kept in TrackChat's
 config.toml (`get_cue_settings`), so every chat uses them. Arguments to
 a single plan override them for that plan only.
 
@@ -85,23 +85,15 @@ call `apply_plan` again unless the user asks.
 1. `get_library_status` once. If `mode` is `no_library`, pass on the
    `hints` and stop. If writes are off, say applying needs them on and
    offer `enable_writes` (a dialog opens on their computer).
-2. **Settings (FR-112, FR-113, FR-107).** Call `get_cue_settings`. If
-   the user hasn't chosen before (the pattern and scheme are the
-   defaults and they haven't said they're happy with them), or asks to
-   change: call `list_hot_cue_patterns` and `list_cue_colour_schemes`
-   and show each pattern and scheme with its title, one line of
-   description, its source and its `table` as it is. Say there is no
-   single standard and that one pattern and one scheme across the library
-   keep a pad and a colour meaning one thing. Ask them to pick, and ask
-   about memory cues (`every_phrase` or `sections`), the bar points before
-   the end, the lead-ins (`lead_in_bars`; before hot cues or every
-   phrase change, `lead_in_to`) and whether memory cues go where hot cues
-   are (`memory_at_hot_cues`).
-   Then `save_cue_settings` with **only** what they chose, and say it
-   applies to every chat from now on. Never save a choice they didn't
-   make. If they switch colour scheme and want their earlier TrackChat
-   cues to match, plan with `recolour: true` and `max_existing_cues:
-   null`; if they switch pattern, offer `redo_hot_cues: true`.
+2. **Settings (FR-112, FR-113, FR-107, FR-119).** Call
+   `get_cue_settings`. If the user hasn't chosen before (the pattern and
+   scheme are the defaults and they haven't said they're happy with them),
+   or asks to change anything, follow the `configure` skill's questions
+   (pictures of each scheme, their own colours per point, each countdown
+   and lead-in count on or off), then come back here. If they switch
+   colours and want their earlier TrackChat cues to match, plan with
+   `recolour: true` and `max_existing_cues: null`; if they switch pattern,
+   offer `redo_hot_cues: true`.
 3. Agree the cue type (`cue_type`: `memory`, `hot` or `both`) and the
    tracks: by default every track with at most one cue
    (`max_existing_cues: 1`, no `track_ids` or `query`). Tracks that
