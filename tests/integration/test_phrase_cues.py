@@ -137,7 +137,7 @@ def test_hot_cues_on_fixed_pads_with_colours(rt: Runtime, library_dir: Path) -> 
     if "Drop" in pads:
         assert pads["Drop"] == 2  # pad B
     if "Drop" in names:
-        assert names["Drop"] == 45  # pink in the default scheme
+        assert names["Drop"] == 42  # red in the default scheme
     again = plan_phrase_cues(rt, track_ids=[tid], max_existing_cues=None, cue_type="hot")
     assert again.affected_count == 0
 

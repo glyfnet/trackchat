@@ -102,3 +102,24 @@ def test_lead_ins_before_every_phrase_and_no_memory_cue_on_a_hot_cue() -> None:
     mine = [_hot("mine", 2, 97, "my drop")]
     alone = _track_cues(ODD, mine, cue_type="memory", prefs=prefs, colours=False)
     assert 97 not in _beats(alone, 0) and 161 in _beats(alone, 0)
+
+
+def test_memory_cue_on_a_hot_cue_takes_its_colour() -> None:
+    """FR-117: a memory cue on a hot cue's spot is coloured like the hot cue."""
+    state = ConfigState(Config(), Path("config.toml"))
+    prefs = _prefs(state, bars_left=[], lead_in_bars=[])
+    existing = [
+        Cue("mine", "t", 2, BEATS[96].ms, -1, "my drop", colour=22),  # green hot cue
+        Cue("old", "t", 0, BEATS[160].ms, -1, "Intro end"),  # older memory cue name
+        Cue("hot", "t", 5, BEATS[160].ms, -1, "Breakdown", colour=1),  # blue
+    ]
+    tc = _track_cues(ODD, existing, cue_type="memory", prefs=prefs)
+    new = {c.beat: c.colour for k, c in tc.add if k == 0}
+    assert new[97] == "green"  # a Drop is red, but the hot cue there is green
+    assert new[1] == "green" and new[289] == "red"  # no hot cue: the scheme's colour
+    assert [(c.id, col) for c, col in tc.recolour] == [("old", "blue")]  # not aqua
+
+    both = _track_cues(ODD, [], cue_type="both", prefs=prefs)
+    memory = {c.beat: c.colour for k, c in both.add if k == 0}
+    hot = {c.beat: c.colour for k, c in both.add if k > 0}
+    assert all(memory[b] == col for b, col in hot.items() if b in memory)

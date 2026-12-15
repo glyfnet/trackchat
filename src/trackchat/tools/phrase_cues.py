@@ -11,6 +11,7 @@ seeing them (D-36).
 
 from __future__ import annotations
 
+import dataclasses
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -303,12 +304,44 @@ def _track_cues(
         out.add += [(0, c) for c in memory]
     if scheme is not None:
         gone = {c.id for c in out.remove}
-        for c in existing:
-            if c.id in gone or c.is_loop or (c.coloured and not recolour):
-                continue
-            colour = _target_colour(c.comment, bars, scheme, hot=c.is_hot)
-            if colour is not None and colour != _colour_name(c):
-                out.recolour.append((c, colour))
+        kept = [c for c in existing if c.id not in gone and not c.is_loop]
+
+        def target(c: core_cues.Cue) -> str | None:
+            if c.coloured and not recolour:
+                return None
+            return _target_colour(c.comment, bars, scheme, hot=c.is_hot)
+
+        # FR-117: a memory cue on a hot cue's spot takes the hot cue's colour,
+        # when it is one memory cues have.
+        hot_colour: dict[int, str] = {}
+        for c in kept:
+            if c.is_hot:
+                colour = target(c)
+                if colour is not None and colour != _colour_name(c):
+                    out.recolour.append((c, colour))
+                colour = colour or _colour_name(c)
+                if colour is not None:
+                    hot_colour[phrase_cues.nearest_beat(beat_ms, c.in_ms)] = colour
+        hot_colour |= {c.beat: c.colour for k, c in out.add if k > 0 and c.colour}
+
+        def at_hot_cue(beat: int) -> str | None:
+            return next(
+                (col for b, col in hot_colour.items() if abs(b - beat) < phrase_cues.MIN_GAP_BEATS),
+                None,
+            )
+
+        out.add = [
+            (k, dataclasses.replace(c, colour=at_hot_cue(c.beat) or c.colour) if k == 0 else c)
+            for k, c in out.add
+        ]
+        for c in kept:
+            if not c.is_hot:
+                colour = target(c)
+                if colour is not None:
+                    beat = phrase_cues.nearest_beat(beat_ms, c.in_ms)
+                    colour = at_hot_cue(beat) or colour
+                if colour is not None and colour != _colour_name(c):
+                    out.recolour.append((c, colour))
     out.add.sort(key=lambda kc: (kc[1].ms, kc[0]))
     return out
 

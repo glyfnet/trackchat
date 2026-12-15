@@ -4,7 +4,7 @@ description: Add colour-coded memory cues, hot cues or both from Rekordbox's phr
 argument-hint: <tracks, a playlist, or "all tracks with only one cue">
 ---
 
-# Cues from phrases (FR-103 to FR-116)
+# Cues from phrases (FR-103 to FR-117)
 
 Rekordbox's phrase analysis marks each track's Intro, Up, Down, Chorus,
 Verse, Bridge and Outro. TrackChat reads it and adds cues as **memory
@@ -37,7 +37,8 @@ spots are phrase starts already, so few extra cues appear.
 
 **Memory cues on hot cues (FR-116):** by default a memory cue also goes
 where a hot cue is. `memory_at_hot_cues: false` leaves those out, so each
-spot has one cue: the hot cue.
+spot has one cue: the hot cue. When both are kept, the memory cue takes
+the hot cue's colour (FR-117), so one spot shows one colour.
 
 **Hot cues** follow a **pattern** (`list_hot_cue_patterns`), each from a
 published hot cue guide, so the same pad does the same job on every
