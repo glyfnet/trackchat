@@ -137,11 +137,11 @@ def test_colour_scheme() -> None:
         "Intro": "green",
         "Build": "yellow",
         "32 bars left": "orange",
-        "16 bars left": "red",
+        "16 bars left": "pink",
         "Outro": "purple",
     }
     assert colour_for("64 bars left", [64, 32, 16], mix) == "yellow"
-    assert colour_for("4 bars left", [32, 16], mix) == "red"  # nearer than any given
+    assert colour_for("4 bars left", [32, 16], mix) == "pink"  # nearer than any given
     assert colour_for("Solo", [32, 16], mix) is None
     assert colour_for("Drop 3", [32, 16], SCHEMES["energy"]) == "red"
 
@@ -282,9 +282,9 @@ def test_cues_are_named_for_the_phrase_that_starts_there() -> None:
     )
     by_name = {c.comment: c for c in got}
     assert list(by_name) == ["Intro", "Drop", "Breakdown", "Drop 2", "Outro", "4 bars left"]
-    assert by_name["Drop"].also == ("Intro end",) and by_name["Drop"].colour == "pink"
+    assert by_name["Drop"].also == ("Intro end",) and by_name["Drop"].colour == "red"
     assert by_name["Breakdown"].also == ("32 bars left",)
-    assert by_name["4 bars left"].also == () and by_name["4 bars left"].colour == "red"
+    assert by_name["4 bars left"].also == () and by_name["4 bars left"].colour == "pink"
     # Not asked for, a section still names a bar point that lands on it.
     only_mix = plan_cues(MS, marks, end, mood="high", bars_left=[32])
     assert [c.comment for c in only_mix] == ["Intro", "Drop", "Breakdown", "Outro"]
@@ -335,6 +335,27 @@ def test_patterns_from_guides() -> None:
         "E": "Breakdown",
         "F": "Outro",
     }
+    assert _bank(pts, "groove_bank") == {
+        "A": "Intro",
+        "B": "Build",  # no verse: the Intro end is the groove
+        "C": "Drop",
+        "D": "Breakdown",
+        "G": "Drop 2",
+        "H": "Outro",
+    }
+    many = _pts("Intro", "Verse", "Drop", "Breakdown", "Drop 2", "Drop 3", "Drop 4", "Outro")
+    assert _bank(many, "groove_bank") == {
+        "A": "Intro",
+        "B": "Verse",
+        "C": "Drop",
+        "D": "Breakdown",
+        "E": "Drop 2",  # the free pads get the other drops, in song order
+        "F": "Drop 3",
+        "G": "Drop 4",
+        "H": "Outro",
+    }
+    no_down = _bank(_pts("Intro", "Drop", "Drop 2", "Drop 3", "Outro"), "groove_bank")
+    assert no_down == {"A": "Intro", "C": "Drop", "D": "Drop 2", "G": "Drop 3", "H": "Outro"}
     order = _bank(pts, "time_order")
     assert list(order.values()) == [p.comment for p in pts]
     for pattern in PATTERNS.values():
@@ -360,15 +381,15 @@ def test_lead_ins_before_hot_cue_points() -> None:
     # are named for it (D-41); 65 is marked by a cue already, so nothing goes there.
     assert names == {
         "Intro": (1, "green", ("32 bars before Drop",)),
-        "Drop": (129, "pink", ("16 bars before Breakdown",)),
+        "Drop": (129, "red", ("16 bars before Breakdown",)),
         "Breakdown": (193, "blue", ("16 bars before Drop 2",)),
-        "Drop 2": (257, "pink", ("16 bars before Outro",)),
+        "Drop 2": (257, "red", ("16 bars before Outro",)),
     }
     # Off the phrase grid, a lead-in keeps its bar name and the countdown colour.
     odd = [NewCue(MS[300], 301, "Drop 3")]
     got = lead_ins(MS, odd, [32, 16], [], starts, SCHEMES["mix_zones"])
     assert [(c.comment, c.colour) for c in got] == [
         ("32 bars before Drop 3", "orange"),
-        ("16 bars before Drop 3", "red"),
+        ("16 bars before Drop 3", "pink"),
     ]
     assert lead_ins(MS, targets, [], [], starts) == []

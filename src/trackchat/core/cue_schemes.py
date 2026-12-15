@@ -64,21 +64,21 @@ SCHEMES: dict[str, Scheme] = {
         Scheme(
             "mix_zones",
             "Mix zones (TrackChat default)",
-            "Cool where you mix in, warm counting down to the mix-out; drops pink, "
-            "breakdowns blue.",
-            "The maintainer's scheme (D-36).",
+            "Cool where you mix in, warm counting down to the mix-out; drops red, "
+            "breakdowns blue, 16 bars to go pink.",
+            "The maintainer's scheme (D-36, D-44).",
             {
                 "Intro": "green",
                 "Intro end": "aqua",
                 "Verse": "yellow",
                 "Build": "yellow",
-                "Drop": "pink",
+                "Drop": "red",
                 "Breakdown": "blue",
-                "Chorus": "pink",
+                "Chorus": "red",
                 "Bridge": "blue",
                 "Outro": "purple",
             },
-            ("red", "orange", "yellow"),
+            ("pink", "orange", "yellow"),
         ),
         Scheme(
             "energy",

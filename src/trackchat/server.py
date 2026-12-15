@@ -18,7 +18,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
 from trackchat import __version__, progress
-from trackchat.config import MemoryCues
+from trackchat.config import LeadInTo, MemoryCues
 from trackchat.core.upgrades import ArtistSort, Target
 from trackchat.core.values import ValueField, ValueSort
 from trackchat.errors import ErrorCode, PluginError
@@ -594,6 +594,8 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         hot_cue_pattern: str | None = None,
         memory_cues: MemoryCues | None = None,
         lead_in_bars: list[int] | None = None,
+        lead_in_to: LeadInTo | None = None,
+        memory_at_hot_cues: bool | None = None,
     ) -> TrackPhrases:
         """A track's phrases from Rekordbox's analysis (Intro, Up, Down, Chorus, Verse,
         Bridge, Outro, with start time and length in bars), its cues, the cues
@@ -611,6 +613,8 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             hot_cue_pattern,
             memory_cues,
             lead_in_bars,
+            lead_in_to,
+            memory_at_hot_cues,
         )
 
     @server.tool(annotations=READ_ONLY)
@@ -635,7 +639,9 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
     async def get_cue_settings() -> CueSettingsResult:
         """The cue settings every chat uses (config.toml [cues]): hot cue pattern, colour
         scheme, memory_cues (every_phrase or sections), bars_left, sections, intro_end,
-        lead_in_bars (memory cues that many bars before each hot cue point)."""
+        lead_in_bars (memory cues that many bars before each hot cue point, or every
+        phrase change with lead_in_to every_phrase), memory_at_hot_cues (false: no memory
+        cue where a hot cue is)."""
         return await rt.run(phrase_cues.get_cue_settings, rt)
 
     @server.tool(annotations=CONFIG)
@@ -648,6 +654,8 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         sections: list[Section] | None = None,
         intro_end: bool | None = None,
         lead_in_bars: list[int] | None = None,
+        lead_in_to: LeadInTo | None = None,
+        memory_at_hot_cues: bool | None = None,
     ) -> CueSettingsResult:
         """Save the user's cue choices in config.toml [cues] so every chat uses them. Only
         the settings given change. It never changes the library, writes or any other
@@ -662,6 +670,8 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             sections,
             intro_end,
             lead_in_bars,
+            lead_in_to,
+            memory_at_hot_cues,
         )
 
     @server.tool(annotations=READ_ONLY)
@@ -682,13 +692,17 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
         hot_cue_pattern: str | None = None,
         memory_cues: MemoryCues | None = None,
         lead_in_bars: list[int] | None = None,
+        lead_in_to: LeadInTo | None = None,
+        memory_at_hot_cues: bool | None = None,
     ) -> Plan:
         """Preview adding cues from Rekordbox's phrase analysis. Unset arguments come
         from the saved cue settings (get_cue_settings). Memory cues: memory_cues
         every_phrase (a cue at every phrase change) or sections (the Intro, Intro end and
         Outro plus the sections listed), plus bars_left bars before the end, plus
-        lead_in_bars bars before each hot cue point of the pattern (default 32 and 16;
-        [] for none) where no hot or memory cue is already. Each cue is
+        lead_in_bars bars before each hot cue point of the pattern, or before every
+        phrase change with lead_in_to every_phrase (default 32 and 16; [] for none),
+        where no hot or memory cue is already. memory_at_hot_cues=false leaves out memory
+        cues where a hot cue is or will be. Each cue is
         named for the phrase that starts there (Drop for a Chorus of a high-mood track,
         Chorus otherwise, Breakdown for Down, Build for Up, Verse, Bridge); a bar point on
         a phrase start takes the phrase's name. Hot cues: on the pads of hot_cue_pattern
@@ -718,6 +732,8 @@ def build_server(runtime: Runtime | None = None) -> MCPServer:
             hot_cue_pattern,
             memory_cues,
             lead_in_bars,
+            lead_in_to,
+            memory_at_hot_cues,
         )
 
     @server.tool(annotations=READ_ONLY)

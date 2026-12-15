@@ -45,6 +45,13 @@ def test_tool_checks_names_and_changes_only_what_is_given(tmp_path: Path) -> Non
     third = phrase_cues.save_cue_settings(rt, lead_in_bars=[])
     assert third.lead_in_bars == [] and second.lead_in_bars == [32, 16]
     assert third.colour_scheme == "energy"  # unchanged
+    fourth = phrase_cues.save_cue_settings(
+        rt, hot_cue_pattern="groove_bank", lead_in_to="every_phrase", memory_at_hot_cues=False
+    )
+    assert (fourth.lead_in_to, fourth.memory_at_hot_cues) == ("every_phrase", False)
+    assert (third.lead_in_to, third.memory_at_hot_cues) == ("hot_cues", True)
+    assert fourth.lead_in_bars == []  # unchanged
+    phrase_cues.save_cue_settings(rt, hot_cue_pattern="six_sections")
     assert (second.hot_cue_pattern, second.colour_scheme) == ("six_sections", "energy")
     assert first.memory_cues == "every_phrase" and second.memory_cues == "sections"
     got = phrase_cues.get_cue_settings(rt)
